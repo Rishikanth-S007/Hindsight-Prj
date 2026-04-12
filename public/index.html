@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shadow Architect — Digital Tribal Historian</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-content">
+        <h1>⚔️ Shadow Architect</h1>
+        <p class="subtitle">Digital Tribal Historian — AI Memory for Engineering Teams</p>
+        <div class="status-indicator-container" style="margin-top: 1rem; display: flex; align-items: center; justify-content: center; gap: 8px;">
+          <div class="pulsing-dot" id="statusDot"></div>
+          <span id="statusText" style="font-size: 0.9rem; color: #a7f3d0;">Watching for PRs...</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Dashboard -->
+    <div class="dashboard">
+      <!-- Left Panel: Memory Store -->
+      <div class="panel memory-panel">
+        <div class="panel-header">
+          <h2>Memory Bank</h2>
+          <p class="panel-subtitle">Curated Institutional Memory</p>
+        </div>
+
+        <div class="search-box">
+          <input
+            type="text"
+            id="memorySearch"
+            placeholder="Filter by filename..."
+            class="search-input"
+          />
+        </div>
+
+        <div class="memories-container" id="memoriesContainer">
+          <div class="loading">Loading memories...</div>
+        </div>
+      </div>
+
+      <!-- Right Panel: Recent Reviews -->
+      <div class="panel reviews-panel">
+        <div class="panel-header">
+          <h2>Agentic Reviews</h2>
+          <p class="panel-subtitle">Hindsight Reasoning in Action</p>
+        </div>
+
+        <div class="reviews-container" id="reviewsContainer">
+          <div class="empty-state">
+            <p>No reviews yet</p>
+            <p class="empty-hint">Open a PR on your connected repository to trigger analysis</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <p>Shadow Architect v1.0.0 — Powered by Hindsight Memory + Groq LLM</p>
+    </footer>
+  </div>
+
+  <script src="/dashboard.js"></script>
+</body>
+</html>

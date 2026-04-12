@@ -1,0 +1,23 @@
+.env
+node_modules/
+.DS_Store
+*.log
+npm-debug.log*
+
+# Ignore generated test and debug scripts
+test-*.js
+check-*.js
+diagnose-*.js
+expose-*.js
+manual-*.js
+create-*.js
+nul
+
+# Ignore demo PR temp files if any
+demo-prs/
+
+# Ignore generated JSON data
+data/*.json
+
+# Exclude Mac specific
+.DS_Store
