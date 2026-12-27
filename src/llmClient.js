@@ -1,13 +1,17 @@
 // Shadow Architect - LLM Client
 // Generates warning comments using Groq API
-// Model: openai/gpt-oss-120b
+// Model: set with GROQ_MODEL (default openai/gpt-oss-120b)
 
 const Groq = require('groq-sdk');
+const { config } = require('./config');
 
-// Initialize Groq client
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY,
-});
+// Created on first use so a missing GROQ_API_KEY never crashes the server at import.
+let groqClient = null;
+function getGroq() {
+  if (!config.groq.configured) return null;
+  if (!groqClient) groqClient = new Groq({ apiKey: config.groq.apiKey });
+  return groqClient;
+}
 
 // ============================================================================
 // SYSTEM PROMPT - Define Shadow Architect's role
@@ -21,6 +25,27 @@ const SYSTEM_PROMPT = `You are Shadow Architect, the institutional memory guardi
 // Main function that generates LLM-based warnings OR returns safe default
 // Input: { prTitle, prAuthor, changedFiles, memories, hasMemories }
 
+// Used when Groq is not configured: lists exactly what matched, with no LLM prose.
+function deterministicWarning({ memories = [], triggeredDirectives = [], reflectionSource }) {
+  const lines = ['## Shadow Architect', '*LLM summary unavailable (GROQ_API_KEY not set). Matched history is listed below.*', ''];
+  if (triggeredDirectives.length > 0) {
+    lines.push('**Directives triggered:**');
+    triggeredDirectives.forEach((d) => lines.push(`- ${d}`));
+    lines.push('');
+  }
+  if (memories.length > 0) {
+    lines.push('**Related history:**');
+    memories.forEach((m) => {
+      lines.push(`- **${m.title}** [${String(m.type || '').toUpperCase()}] (${m.severity})${m.sample ? ' - sample data' : ''}`);
+      if (m.resolution) lines.push(`  - ${m.resolution}`);
+    });
+    lines.push('');
+  }
+  lines.push('*Powered by Shadow Architect*');
+  lines.push(`*[Hindsight reflection: ${reflectionSource}]*`);
+  return lines.join('\n');
+}
+
 async function generateWarning(context) {
   try {
     const { 
@@ -33,19 +58,35 @@ async function generateWarning(context) {
       hasMemories,
       hasDirectives,
       reflectionSource,
+      memoryCount = 0,
     } = context;
 
     console.log(`[LLM] Generating warning for PR: "${prTitle}"`);
 
     // If no memories and no directives flagged, return safe default without calling LLM (save API costs)
     if (!hasMemories && !hasDirectives) {
-      console.log('[LLM] No memories or directives triggered - returning safe default');
+      // Only claim "no flags" when there was memory to check against.
+      if (memoryCount === 0) {
+        console.log('[LLM] No memories loaded - posting an honest "nothing to check" note');
+        return `## Shadow Architect
+No team memory is loaded, so this PR was **not** checked against any history.
+This is not a safety signal. Record incidents and decisions, or run \`npm run seed\` for the sample set.
+
+*Powered by Shadow Architect*`;
+      }
+      console.log('[LLM] No memories or directives triggered - returning default note');
       return `## Shadow Architect
-No historical flags found for the files changed in this PR.
-Proceeding looks safe based on team memory.
+No stored incident or decision matched the files changed in this PR (checked against ${memoryCount} memories).
+That means nothing known, not that the change is risk-free.
 
 *Powered by Shadow Architect — your team's digital tribal historian*
 *[Hindsight reflection: ${reflectionSource}]*`;
+    }
+
+    const groq = getGroq();
+    if (!groq) {
+      console.log('[LLM] GROQ_API_KEY not set - posting a deterministic summary');
+      return deterministicWarning({ memories, triggeredDirectives, reflectionSource });
     }
 
     // Build user prompt with context
@@ -65,7 +106,7 @@ Proceeding looks safe based on team memory.
           content: userPrompt,
         },
       ],
-      model: 'llama-3.3-70b-versatile', // Updated from deprecated mixtral-8x7b-32768
+      model: config.groq.model,
       max_tokens: 800,  // Increased for citations section
       temperature: 0.3, // Low temperature for factual, deterministic output
     });

@@ -1,0 +1,19 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Local data (keep the folder, not its contents)
+data/*
+!data/.gitkeep
+
+# Logs and temp files
+*.log
+npm-debug.log*
+.DS_Store
+*.tmp
+.nyc_output/
+coverage/

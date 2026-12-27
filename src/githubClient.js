@@ -2,14 +2,13 @@
 // Handles all GitHub API interactions via Octokit
 
 const { Octokit } = require('@octokit/rest');
+const { config } = require('./config');
 
-// Initialize Octokit with GitHub token
-const octokit = new Octokit({
-  auth: process.env.GITHUB_TOKEN,
-});
+// Unauthenticated client when GITHUB_TOKEN is unset; calls then fail visibly.
+const octokit = new Octokit(config.github.token ? { auth: config.github.token } : {});
 
-const owner = process.env.GITHUB_OWNER;
-const repo = process.env.GITHUB_REPO;
+const owner = config.github.owner;
+const repo = config.github.repo;
 
 // ============================================================================
 // Function 1: Get PR Files

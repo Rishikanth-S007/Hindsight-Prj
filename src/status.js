@@ -1,0 +1,80 @@
+// Shadow Architect - status report
+// Pure functions: turn config + live state into (a) the /api/status payload and
+// (b) the startup log lines. No secrets ever pass through here.
+
+const { publicSummary } = require('./config');
+
+function hindsightMode(cfg, st) {
+  if (!cfg.hindsight.configured) return 'local-only';
+  return st.hindsight.state === 'connected' ? 'connected' : st.hindsight.state; // configured | error
+}
+
+function buildStatus(cfg, st, now = new Date()) {
+  const pub = publicSummary(cfg);
+  return {
+    app: 'shadow-architect',
+    time: now.toISOString(),
+    demoMode: pub.demoMode,
+    hindsight: {
+      configured: cfg.hindsight.configured,
+      state: st.hindsight.state, // disabled | configured | connected | error
+      mode: hindsightMode(cfg, st),
+      lastError: st.hindsight.lastError,
+      lastOkAt: st.hindsight.lastOkAt,
+    },
+    memories: {
+      source: st.memories.source, // none | file | hindsight | sample
+      count: st.memories.count,
+      sampleData: st.memories.sample,
+    },
+    groq: pub.groq,
+    github: pub.github,
+    warnings: pub.warnings,
+  };
+}
+
+function describeStartup(cfg, st) {
+  const lines = [];
+  const warn = (t) => lines.push(`[STARTUP] ! ${t}`);
+  const info = (t) => lines.push(`[STARTUP] ${t}`);
+
+  cfg.warnings.forEach(warn);
+
+  if (!cfg.hindsight.configured) {
+    info('Hindsight: not connected (local-only mode, no network calls)');
+  } else if (st.hindsight.state === 'connected') {
+    info('Hindsight: connected');
+  } else if (st.hindsight.state === 'error') {
+    warn(`Hindsight: configured but the last call failed (${st.hindsight.lastError})`);
+  } else {
+    info('Hindsight: configured (no call made yet)');
+  }
+
+  const { source, count, sample } = st.memories;
+  if (count === 0) {
+    warn('Memories: 0 loaded. Run `npm run seed` for the sample set, or set DEMO_MODE=1.');
+  } else if (source === 'file') {
+    info(`Memories: ${count} loaded from data/memories.json${sample ? ' (sample data)' : ''}`);
+  } else if (source === 'hindsight') {
+    info(`Memories: ${count} loaded from Hindsight`);
+  } else if (source === 'sample') {
+    info(`Memories: ${count} sample memories in memory (DEMO_MODE, nothing written to disk)`);
+  }
+
+  info(
+    cfg.groq.configured
+      ? `Groq: configured (model ${cfg.groq.model})`
+      : 'Groq: GROQ_API_KEY not set. PR comments will list matches without an LLM summary.'
+  );
+  info(
+    cfg.github.webhookConfigured
+      ? 'Webhook: secret configured'
+      : 'Webhook: GITHUB_WEBHOOK_SECRET not set. POST /webhook will reject every request.'
+  );
+  if (!cfg.github.tokenConfigured) warn('GitHub: GITHUB_TOKEN not set. Posting PR comments will fail.');
+  if (!cfg.github.owner || !cfg.github.repo) warn('GitHub: GITHUB_OWNER / GITHUB_REPO not set.');
+
+  return lines;
+}
+
+module.exports = { buildStatus, describeStartup };

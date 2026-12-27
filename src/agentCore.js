@@ -4,7 +4,7 @@
 const githubClient = require('./githubClient');
 const hindsightClient = require('./hindsightClient');
 const llmClient = require('./llmClient');
-const server = require('./server');
+const reviewStore = require('./reviewStore');
 
 // ============================================================================
 // REGEX PATTERNS - Extract function names from diffs
@@ -126,6 +126,7 @@ async function processPR(payload) {
       hasMemories: memories.length > 0,
       hasDirectives: triggeredDirectives.length > 0,
       reflectionSource,
+      memoryCount: hindsightClient.getStatus().memories.count,
     });
 
     console.log(`[AGENT] Warning generated (${warningText.length} chars)`);
@@ -166,7 +167,7 @@ async function processPR(payload) {
       processingTime: `${Date.now() - startTime}ms`,
     };
 
-    server.addReview(review);
+    reviewStore.addReview(review);
 
     console.log(
       `[AGENT] ✓ PR processed in ${Date.now() - startTime}ms (${overallSeverity} severity, ${memories.length} memories)`
