@@ -253,6 +253,9 @@
     );
     if (r.note && r.status === 'ok') root.appendChild(el('p', { class: 'notice', text: r.note }));
 
+    var refl = renderReflection(r.reflection);
+    if (refl) root.appendChild(refl);
+
     var files = r.files || [];
     var annotated = files.filter(function (f) { return (r.annotations || []).some(function (a) { return a.file === f.filename; }); });
     var plain = files.filter(function (f) { return annotated.indexOf(f) === -1; });
@@ -274,6 +277,34 @@
 
   function lineKey(line) {
     return line.type === 'del' ? 'old:' + line.oldNo : 'new:' + line.newNo;
+  }
+
+  var REFLECT_SKIP = {
+    'not-configured': 'Hindsight is not connected, so no reflection was requested.',
+    disabled: 'Hindsight reflection is turned off.',
+    'no-signal': 'No strong match, so no reflect call was made and no credit was spent.',
+    'already-reflected': 'This commit was already reflected on.',
+    'daily-cap': 'The daily reflect limit was reached.',
+  };
+
+  // Hindsight's generated reflection. Always labelled, always text, never changes the verdict.
+  function renderReflection(x) {
+    if (!x) return null;
+    if (x.status === 'ok') {
+      var box = el('section', { class: 'reflection', 'aria-label': 'Hindsight reflection' },
+        el('h2', { text: 'Hindsight reflection' }),
+        el('p', { class: 'dim', text: 'Generated from team memory. The matches below come from Shadow Architect itself; this does not change the verdict.' }),
+        el('p', { class: 'r-text', text: x.text })
+      );
+      if (x.basedOn && x.basedOn.length) {
+        box.appendChild(el('p', { class: 'dim', text: 'Based on: ' + x.basedOn.join('; ') }));
+      }
+      return box;
+    }
+    var msg = x.status === 'failed'
+      ? 'Hindsight reflection failed (' + x.reason + '). The matches below are unaffected.'
+      : REFLECT_SKIP[x.reason] || 'Hindsight reflection was skipped.';
+    return el('p', { class: 'dim reflection-note', text: msg });
   }
 
   function renderFileBlock(review, file) {
@@ -461,6 +492,11 @@
     rows.push(statusRow('Hindsight memory',
       h.mode === 'local-only' ? 'Not connected' : h.mode === 'connected' ? 'Connected' : h.mode === 'error' ? 'Error' + (h.lastError ? ' (' + h.lastError + ')' : '') : 'Configured',
       h.mode === 'local-only' ? 'Memories stay on this machine and no network calls are made. Set HINDSIGHT_API_KEY and HINDSIGHT_BANK_ID to connect.' : ''));
+    if (h.reflect) {
+      rows.push(statusRow('Hindsight reflection',
+        h.reflect.enabled ? 'On, ' + h.reflect.usedToday + ' of ' + h.reflect.dailyCap + ' used today' : 'Off',
+        h.reflect.enabled ? 'Runs only when the local matcher finds a strong match, once per pull request commit. Each call is billed by Hindsight.' : (h.mode === 'local-only' ? 'Needs a Hindsight connection.' : 'Turned off or the daily limit is 0.')));
+    }
     var mem = s.memories || {};
     rows.push(statusRow('Memories', plural(mem.count || 0, 'memory', 'memories') + ' from ' + (mem.source || 'nowhere'),
       mem.sampleData ? 'All of them are fictional sample data.' : (mem.count ? '' : 'Run npm run seed, or set DEMO_MODE=1.')));

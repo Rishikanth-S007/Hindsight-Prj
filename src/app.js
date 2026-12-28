@@ -5,6 +5,7 @@ const { config } = require('./config');
 const hindsightClient = require('./hindsightClient');
 const reviewStore = require('./reviewStore');
 const { buildStatus } = require('./status');
+const { getReflectStatus } = require('./reflect');
 const { createCoalescingQueue } = require('./queue');
 const {
   verifySignature,
@@ -108,7 +109,7 @@ function createApp(deps = {}) {
 
   // Booleans and non-secret values only.
   app.get('/api/status', (req, res) => {
-    res.json(buildStatus(cfg, hindsightClient.getStatus()));
+    res.json(buildStatus(cfg, hindsightClient.getStatus(), new Date(), getReflectStatus()));
   });
 
   app.get('/api/memories', async (req, res) => {

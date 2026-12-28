@@ -15,6 +15,7 @@ const BLANK_ENV = {
   GITHUB_WEBHOOK_SECRET: '', GITHUB_TOKEN: '', GITHUB_OWNER: '', GITHUB_REPO: '',
   GROQ_API_KEY: '', GROQ_MODEL: '',
   HINDSIGHT_API_KEY: '', HINDSIGHT_BANK_ID: '', HINDSIGHT_PIPELINE_ID: '', HINDSIGHT_BASE_URL: '',
+  HINDSIGHT_TIMEOUT_MS: '', HINDSIGHT_RETRY_BASE_MS: '', HINDSIGHT_REFLECT: '', HINDSIGHT_REFLECT_DAILY_CAP: '', HINDSIGHT_REFLECT_BUDGET: '',
 };
 
 function tmpDir() {
@@ -55,6 +56,35 @@ async function fakeServer(handler) {
     url: `http://127.0.0.1:${port}`,
     requests,
     close: () => new Promise((r) => server.close(r)),
+  };
+}
+
+// A programmable fake Hindsight server. `handler({ method, path, query, body, auth }, n)` returns
+// { status, body, headers } to answer, { hang: true } to never answer, or { destroy: true } to
+// drop the connection. Every request is recorded in `requests`.
+async function fakeHindsight(handler) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', async () => {
+      const url = new URL(req.url, `http://${req.headers.host}`);
+      let body = null;
+      try { body = raw ? JSON.parse(raw) : null; } catch (_) { /* not json */ }
+      const entry = { method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, auth: req.headers.authorization };
+      requests.push(entry);
+      const r = (await handler(entry, requests.length)) || { status: 404, body: { detail: 'not found' } };
+      if (r.hang) return;
+      if (r.destroy) return req.socket.destroy();
+      res.writeHead(r.status || 200, { 'content-type': 'application/json', ...(r.headers || {}) });
+      res.end(JSON.stringify(r.body ?? {}));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    requests,
+    close: () => { server.closeAllConnections?.(); return new Promise((r) => server.close(r)); },
   };
 }
 
@@ -111,4 +141,4 @@ async function fakeGithub({ filesByPr = {}, filesStatus = 200, reviewStatus = 20
   };
 }
 
-module.exports = { ROOT, tmpDir, runNode, fakeServer, fakeGithub };
+module.exports = { ROOT, tmpDir, runNode, fakeServer, fakeHindsight, fakeGithub };

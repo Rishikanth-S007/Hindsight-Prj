@@ -187,3 +187,50 @@ test('bundled public/sample/*.json match freshly generated fixtures (preview is 
     assert.deepEqual(sample(name), JSON.parse(JSON.stringify(fresh[name])), name + '.json is stale: run npm run fixtures');
   }
 });
+
+test('a reflection is shown labelled, as text, and a skipped or failed one gets one honest line', async () => {
+  const reviews = sample('reviews');
+  reviews[0].reflection = { status: 'ok', text: '<b>bold</b> Check expiry.', basedOn: ['JWT <i>incident</i>'], budget: 'low' };
+  reviews[1].reflection = { status: 'failed', reason: 'HTTP 500' };
+  reviews[2].reflection = { status: 'skipped', reason: 'no-signal' };
+  const routes = previewRoutes();
+  routes['sample/reviews.json'] = { body: reviews };
+  const open1 = await open({ search: '?preview=1', hash: '#/reviews/' + encodeURIComponent(reviews[0].id), routes });
+  const box = open1.d.querySelector('.reflection');
+  assert.ok(box);
+  assert.match(box.querySelector('h2').textContent, /Hindsight reflection/);
+  assert.match(box.textContent, /does not change the verdict/);
+  assert.ok(box.textContent.includes('<b>bold</b> Check expiry.'));
+  assert.equal(box.querySelector('b, i'), null);
+  assert.match(box.textContent, /Based on: JWT <i>incident<\/i>/);
+  open1.close();
+
+  const failed = await open({ search: '?preview=1', hash: '#/reviews/' + encodeURIComponent(reviews[1].id), routes });
+  assert.match(failed.d.querySelector('.reflection-note').textContent, /reflection failed \(HTTP 500\). The matches below are unaffected/);
+  assert.equal(failed.d.querySelector('.reflection'), null);
+  failed.close();
+
+  const skipped = await open({ search: '?preview=1', hash: '#/reviews/' + encodeURIComponent(reviews[2].id), routes });
+  assert.match(skipped.d.querySelector('.reflection-note').textContent, /no credit was spent/);
+  skipped.close();
+});
+
+test('a review without a reflection field (samples, older records) shows no reflection UI', async () => {
+  const { d, close } = await open({ search: '?preview=1', routes: previewRoutes() });
+  assert.equal(d.querySelector('.reflection, .reflection-note'), null);
+  close();
+});
+
+test('the status page explains reflect limits when connected and when off', async () => {
+  const status = { ...sample('status'), hindsight: { mode: 'connected', reflect: { enabled: true, usedToday: 3, dailyCap: 10, budget: 'low' } } };
+  const routes = previewRoutes();
+  routes['sample/status.json'] = { body: status };
+  const on = await open({ search: '?preview=1', hash: '#/status', routes });
+  assert.match(on.d.getElementById('view').textContent, /On, 3 of 10 used today/);
+  assert.match(on.d.getElementById('view').textContent, /billed by Hindsight/);
+  on.close();
+  const off = await open({ search: '?preview=1', hash: '#/status', routes: previewRoutes() });
+  assert.match(off.d.getElementById('view').textContent, /Hindsight reflection/);
+  assert.match(off.d.getElementById('view').textContent, /Needs a Hindsight connection/);
+  off.close();
+});

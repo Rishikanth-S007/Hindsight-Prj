@@ -8,6 +8,7 @@ const { buildReviewRecord } = require('./reviewRecord');
 const { redactPatch } = require('./secrets');
 const llmClient = require('./llmClient');
 const reviewStore = require('./reviewStore');
+const { maybeReflect, appendReflection } = require('./reflect');
 const { parsePullRequest } = require('./webhook');
 
 // ============================================================================
@@ -73,6 +74,9 @@ async function processPR(payload, deps = {}) {
     record = { ...built, filesScanned: scanned };
     if (truncated) record.note = `Only the first ${scanned} changed files were scanned.`;
 
+    // Optional, gated, billed: see reflect.js. Never fails the review.
+    record.reflection = await maybeReflect({ pr, analysis, key: record.id, deps: deps.reflect });
+
     // Secrets never reach the model or the comment.
     const safeFiles = files.map((f) => ({ ...f, patch: redactPatch(f.patch) }));
     const warningText = await llmClient.generateWarning({
@@ -83,13 +87,15 @@ async function processPR(payload, deps = {}) {
       memoryCount: memories.length,
     });
 
+    const commentText = appendReflection(warningText, record.reflection);
+
     try {
-      await github.postReviewComment(ref, pr.number, warningText, pr.headSha);
+      await github.postReviewComment(ref, pr.number, commentText, pr.headSha);
       record.commentPosted = true;
     } catch (reviewErr) {
       console.warn(`[AGENT] Review comment failed (${reviewErr.status || reviewErr.message}); trying a plain comment`);
       try {
-        await github.postIssueComment(ref, pr.number, warningText);
+        await github.postIssueComment(ref, pr.number, commentText);
         record.commentPosted = true;
       } catch (issueErr) {
         throw new Error(`Could not post a comment to GitHub: ${issueErr.status || issueErr.message}`);

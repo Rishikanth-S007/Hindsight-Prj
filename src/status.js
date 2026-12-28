@@ -9,7 +9,7 @@ function hindsightMode(cfg, st) {
   return st.hindsight.state === 'connected' ? 'connected' : st.hindsight.state; // configured | error
 }
 
-function buildStatus(cfg, st, now = new Date()) {
+function buildStatus(cfg, st, now = new Date(), reflect = null) {
   const pub = publicSummary(cfg);
   return {
     app: 'shadow-architect',
@@ -21,11 +21,13 @@ function buildStatus(cfg, st, now = new Date()) {
       mode: hindsightMode(cfg, st),
       lastError: st.hindsight.lastError,
       lastOkAt: st.hindsight.lastOkAt,
+      reflect: reflect || { enabled: false, budget: cfg.hindsight.reflect.budget, usedToday: 0, dailyCap: cfg.hindsight.reflect.dailyCap },
     },
     memories: {
       source: st.memories.source, // none | file | hindsight | sample
       count: st.memories.count,
       sampleData: st.memories.sample,
+      skipped: st.memories.skipped || 0,
     },
     groq: pub.groq,
     github: pub.github,
@@ -33,7 +35,7 @@ function buildStatus(cfg, st, now = new Date()) {
   };
 }
 
-function describeStartup(cfg, st) {
+function describeStartup(cfg, st, reflect = null) {
   const lines = [];
   const warn = (t) => lines.push(`[STARTUP] ! ${t}`);
   const info = (t) => lines.push(`[STARTUP] ${t}`);
@@ -48,6 +50,14 @@ function describeStartup(cfg, st) {
     warn(`Hindsight: configured but the last call failed (${st.hindsight.lastError})`);
   } else {
     info('Hindsight: configured (no call made yet)');
+  }
+  if (cfg.hindsight.configured) {
+    const r = cfg.hindsight.reflect;
+    info(
+      r.enabled && r.dailyCap > 0
+        ? `Hindsight reflect: on (only for strong local matches, max ${r.dailyCap}/day, budget ${r.budget}${reflect ? `, ${reflect.usedToday} used today` : ''})`
+        : 'Hindsight reflect: off'
+    );
   }
 
   const { source, count, sample } = st.memories;

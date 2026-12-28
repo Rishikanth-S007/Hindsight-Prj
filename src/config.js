@@ -42,6 +42,11 @@ function parseConcurrency(value) {
   return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 2;
 }
 
+function intIn(value, min, max, fallback) {
+  const n = Number.parseInt(value, 10);
+  return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
+}
+
 function buildConfig(env = process.env, { envFileFound = true } = {}) {
   const warnings = [];
 
@@ -93,8 +98,19 @@ function buildConfig(env = process.env, { envFileFound = true } = {}) {
       apiKey: hindsightKey,
       bankId,
       bankIdSource,
-      baseUrl: clean(env.HINDSIGHT_BASE_URL) || 'https://api.hindsight.vectorize.io',
+      // Hindsight's current docs use https://api.hindsight.ai. Override with HINDSIGHT_BASE_URL
+      // for a self-hosted server or the older api.hindsight.vectorize.io host.
+      baseUrl: (clean(env.HINDSIGHT_BASE_URL) || 'https://api.hindsight.ai').replace(/\/+$/, ''),
       configured: Boolean(hindsightKey && bankId),
+      timeoutMs: intIn(env.HINDSIGHT_TIMEOUT_MS, 1000, 60000, 15000),
+      retries: 2,
+      retryBaseMs: intIn(env.HINDSIGHT_RETRY_BASE_MS, 1, 10000, 500),
+      reflect: {
+        // reflect is billed per call, so it is capped and only runs on a strong local match.
+        enabled: env.HINDSIGHT_REFLECT === undefined || env.HINDSIGHT_REFLECT === '' ? true : bool(env.HINDSIGHT_REFLECT),
+        dailyCap: intIn(env.HINDSIGHT_REFLECT_DAILY_CAP, 0, 1000, 10),
+        budget: ['low', 'mid', 'high'].includes(clean(env.HINDSIGHT_REFLECT_BUDGET)) ? clean(env.HINDSIGHT_REFLECT_BUDGET) : 'low',
+      },
     },
     paths: {
       root: ROOT,
@@ -118,7 +134,11 @@ function publicSummary(cfg) {
       webhookConfigured: cfg.github.webhookConfigured,
       repo: cfg.github.owner && cfg.github.repo ? `${cfg.github.owner}/${cfg.github.repo}` : null,
     },
-    hindsight: { configured: cfg.hindsight.configured, bankIdSource: cfg.hindsight.bankIdSource },
+    hindsight: {
+      configured: cfg.hindsight.configured,
+      bankIdSource: cfg.hindsight.bankIdSource,
+      reflect: { enabled: cfg.hindsight.reflect.enabled && cfg.hindsight.reflect.dailyCap > 0, dailyCap: cfg.hindsight.reflect.dailyCap, budget: cfg.hindsight.reflect.budget },
+    },
     adminTokenConfigured: Boolean(cfg.adminToken),
     warnings: cfg.warnings,
   };

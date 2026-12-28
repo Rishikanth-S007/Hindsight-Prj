@@ -9,7 +9,10 @@
     "seed": "node src/seed.js",
     "test": "node --test",
     "fixtures": "node scripts/build-fixtures.js",
-    "demo": "node scripts/build-fixtures.js --data"
+    "demo": "node scripts/build-fixtures.js --data",
+    "hindsight:check": "node scripts/hindsight.js check",
+    "hindsight:bootstrap": "node scripts/hindsight.js bootstrap",
+    "hindsight:sync": "node scripts/hindsight.js sync"
   },
   "dependencies": {
     "@octokit/rest": "^20.0.0",

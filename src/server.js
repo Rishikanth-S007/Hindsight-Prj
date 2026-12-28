@@ -5,6 +5,7 @@ const { config } = require('./config');
 const { createApp } = require('./app');
 const hindsightClient = require('./hindsightClient');
 const { describeStartup } = require('./status');
+const { getReflectStatus } = require('./reflect');
 
 const SHUTDOWN_GRACE_MS = 8000;
 
@@ -22,7 +23,7 @@ async function start() {
     } catch (err) {
       console.warn('[STARTUP] ! Memory load threw:', err.message);
     }
-    describeStartup(config, hindsightClient.getStatus()).forEach((l) => console.log(l));
+    describeStartup(config, hindsightClient.getStatus(), getReflectStatus()).forEach((l) => console.log(l));
   });
 
   server.on('error', (err) => {

@@ -7,12 +7,19 @@
     "state": "disabled",
     "mode": "local-only",
     "lastError": null,
-    "lastOkAt": null
+    "lastOkAt": null,
+    "reflect": {
+      "enabled": false,
+      "budget": "low",
+      "usedToday": 0,
+      "dailyCap": 10
+    }
   },
   "memories": {
     "source": "sample",
     "count": 12,
-    "sampleData": true
+    "sampleData": true,
+    "skipped": 0
   },
   "groq": {
     "configured": false,

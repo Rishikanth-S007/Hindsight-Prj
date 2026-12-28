@@ -14,6 +14,7 @@
     "filesScanned": 2,
     "memoriesChecked": 12,
     "commentPosted": null,
+    "reflection": null,
     "memories": [
       {
         "id": "sample_01",
@@ -231,6 +232,7 @@
     "filesScanned": 1,
     "memoriesChecked": 12,
     "commentPosted": null,
+    "reflection": null,
     "memories": [
       {
         "id": "sample_02",
@@ -436,6 +438,7 @@
     "filesScanned": 2,
     "memoriesChecked": 12,
     "commentPosted": null,
+    "reflection": null,
     "memories": [
       {
         "id": "sample_08",
@@ -607,6 +610,7 @@
     "filesScanned": 1,
     "memoriesChecked": 12,
     "commentPosted": null,
+    "reflection": null,
     "memories": [],
     "directives": [],
     "annotations": [],
