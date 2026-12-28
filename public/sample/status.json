@@ -1,0 +1,28 @@
+{
+  "app": "shadow-architect",
+  "time": "2026-12-22T09:15:00.000Z",
+  "demoMode": false,
+  "hindsight": {
+    "configured": false,
+    "state": "disabled",
+    "mode": "local-only",
+    "lastError": null,
+    "lastOkAt": null
+  },
+  "memories": {
+    "source": "sample",
+    "count": 12,
+    "sampleData": true
+  },
+  "groq": {
+    "configured": false,
+    "model": "openai/gpt-oss-120b"
+  },
+  "github": {
+    "tokenConfigured": false,
+    "webhookConfigured": false,
+    "repo": null
+  },
+  "warnings": [],
+  "preview": true
+}

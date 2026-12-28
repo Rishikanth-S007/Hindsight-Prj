@@ -8,9 +8,9 @@ const { config } = require('./config');
 const MAX_FILES = 300; // files scanned per PR (GitHub allows up to 3000)
 
 function createGithubClient({ octokit }) {
-  // Returns { files, scanned, truncated }. `files` holds only files with a text
-  // patch (binary and very large files have none). Throws on any API error, so
-  // a failed fetch is never mistaken for "no changes".
+  // Returns { files, scanned, truncated }. Every changed file is returned; `patch`
+  // is null for binary and very large files (those can still match by path).
+  // Throws on any API error, so a failed fetch is never mistaken for "no changes".
   async function getPRFiles({ owner, repo }, prNumber) {
     const files = [];
     let scanned = 0;
@@ -24,15 +24,14 @@ function createGithubClient({ octokit }) {
     for await (const page of pages) {
       for (const file of page.data) {
         scanned++;
-        if (file.patch) {
-          files.push({
-            filename: file.filename,
-            patch: file.patch,
-            status: file.status,
-            additions: file.additions,
-            deletions: file.deletions,
-          });
-        }
+        files.push({
+          filename: file.filename,
+          previousFilename: file.previous_filename || null,
+          patch: file.patch || null,
+          status: file.status,
+          additions: file.additions,
+          deletions: file.deletions,
+        });
         if (scanned >= MAX_FILES) break;
       }
       if (scanned >= MAX_FILES) break;

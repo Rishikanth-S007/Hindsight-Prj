@@ -1,0 +1,17 @@
+{
+  "repo": "acme/api",
+  "number": 211,
+  "title": "Retry failed payments up to 10 times",
+  "author": "arjun-k",
+  "headSha": "8a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+  "reviewedAt": "2026-12-21T16:40:00Z",
+  "files": [
+    {
+      "filename": "src/payments/retry.js",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 2,
+      "patch": "@@ -1,13 +1,13 @@\n const stripe = require('./stripeClient');\n \n-const MAX_RETRIES = 3;\n+const MAX_RETRIES = 10;\n \n async function retryPayment(order, attempt = 1) {\n   try {\n     return await stripe.charge(order);\n   } catch (err) {\n     if (attempt >= MAX_RETRIES) throw err;\n-    await sleep(2 ** attempt * 100);\n+    await sleep(50);\n     return retryPayment(order, attempt + 1);\n   }\n }"
+    }
+  ]
+}

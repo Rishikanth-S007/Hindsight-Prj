@@ -1,0 +1,8 @@
+Fonts bundled so the dashboard works offline and makes no third-party requests.
+All three are licensed under the SIL Open Font License 1.1 (https://openfontlicense.org).
+
+Literata          Copyright 2017 The Literata Project Authors
+Public Sans       Copyright 2015 Public Sans Project Authors
+JetBrains Mono    Copyright 2020 The JetBrains Mono Project Authors
+
+Latin subsets, served from the @fontsource packages.

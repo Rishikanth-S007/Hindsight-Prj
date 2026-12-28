@@ -3,44 +3,21 @@
 
 const githubClient = require('./githubClient');
 const hindsightClient = require('./hindsightClient');
+const { analyze } = require('./matcher');
+const { buildReviewRecord } = require('./reviewRecord');
+const { redactPatch } = require('./secrets');
 const llmClient = require('./llmClient');
 const reviewStore = require('./reviewStore');
 const { parsePullRequest } = require('./webhook');
 
 // ============================================================================
-// REGEX PATTERNS - Extract function names from diffs
+// Pure step: files + memories in, review record out (no network, no disk)
 // ============================================================================
 
-const FUNCTION_PATTERNS = [
-  /function\s+(\w+)/gi,
-  /const\s+(\w+)\s*=/gi,
-  /async\s+function\s+(\w+)/gi,
-  /class\s+(\w+)/gi,
-  /export\s+(?:async\s+)?function\s+(\w+)/gi,
-];
-
-// ============================================================================
-// Function: Extract Function Names from Patches
-// ============================================================================
-
-function extractFunctionNames(patches) {
-  const functions = new Set();
-
-  for (const patch of patches) {
-    for (const pattern of FUNCTION_PATTERNS) {
-      let match;
-      while ((match = pattern.exec(patch)) !== null) {
-        if (match[1]) {
-          functions.add(match[1]);
-          if (functions.size >= 20) break; // Max 20 functions
-        }
-      }
-      if (functions.size >= 20) break;
-    }
-    if (functions.size >= 20) break;
-  }
-
-  return Array.from(functions);
+function reviewFiles({ pr, files, memories, source = 'github', sample = false, now }) {
+  const analysis = analyze(files, memories);
+  const record = buildReviewRecord({ pr, files, memories, analysis, source, sample, now });
+  return { analysis, record };
 }
 
 // ============================================================================
@@ -58,115 +35,79 @@ async function processPR(payload, deps = {}) {
   if (!pr) throw new Error('Malformed pull_request payload');
   const ref = { owner: pr.owner, repo: pr.repo };
 
-  const review = {
+  let record = {
+    id: `${pr.owner}/${pr.repo}#${pr.number}@${pr.headSha.slice(0, 7)}`,
     status: 'ok',
+    source: 'github',
+    sample: false,
     repo: `${pr.owner}/${pr.repo}`,
     prNumber: pr.number,
     prTitle: pr.title,
     prAuthor: pr.author,
+    headSha: pr.headSha,
     severity: 'clear',
-    memoriesFound: 0,
-    memoryTitles: [],
-    directivesTriggered: 0,
-    hindsightSource: null,
-    filesScanned: 0,
-    commentPosted: false,
     timestamp: new Date().toISOString(),
+    commentPosted: false,
+    memories: [],
+    directives: [],
+    annotations: [],
+    files: [],
   };
 
   try {
-    console.log(`[AGENT] PR ${review.repo}#${pr.number}: "${pr.title}" by ${pr.author}`);
+    console.log(`[AGENT] PR ${record.repo}#${pr.number}: "${pr.title}" by ${pr.author}`);
 
-    // Step 1: changed files (throws if GitHub cannot be reached)
-    const { files: changedFiles, scanned, truncated } = await github.getPRFiles(ref, pr.number);
-    review.filesScanned = scanned;
-    if (truncated) review.note = `Only the first ${scanned} files were scanned.`;
+    const { files, scanned, truncated } = await github.getPRFiles(ref, pr.number);
 
-    if (changedFiles.length === 0) {
-      review.status = 'skipped';
-      review.note = 'No text diffs to review (binary or very large files only).';
-      review.processingTime = `${Date.now() - startTime}ms`;
-      reviewStore.addReview(review);
-      console.log(`[AGENT] PR #${pr.number}: nothing reviewable, skipped`);
-      return review;
+    if (files.length === 0) {
+      record.status = 'skipped';
+      record.filesScanned = 0;
+      record.note = 'GitHub returned no changed files for this pull request.';
+      record.processingTime = `${Date.now() - startTime}ms`;
+      reviewStore.addReview(record);
+      return record;
     }
 
-    // Step 2: searchable context from the diffs
-    const filenames = changedFiles.map((f) => f.filename);
-    const patches = changedFiles.map((f) => f.patch);
-    const functions = extractFunctionNames(patches);
+    const memories = await hindsightClient.getAllMemories();
+    const { analysis, record: built } = reviewFiles({ pr, files, memories });
+    record = { ...built, filesScanned: scanned };
+    if (truncated) record.note = `Only the first ${scanned} changed files were scanned.`;
 
-    // Step 3: reflect against stored memory
-    const reflection = await hindsightClient.reflectOnPR({
-      files: filenames,
-      functions,
-      description: pr.title,
-      diff: patches.join('\n'),
-    });
-
-    const memories = reflection.basedOn?.memories || [];
-    const triggeredDirectives = reflection.basedOn?.directives || [];
-    review.hindsightSource = reflection.source;
-    review.memoriesFound = memories.length;
-    review.memoryTitles = memories.map((m) => m.title);
-    review.directivesTriggered = triggeredDirectives.length;
-
-    // Step 4: overall severity
-    if (triggeredDirectives.length > 0) {
-      review.severity = 'critical';
-    } else if (memories.some((m) => m.severity === 'critical')) {
-      review.severity = 'critical';
-    } else if (memories.some((m) => m.severity === 'warning')) {
-      review.severity = 'warning';
-    }
-
-    // Step 5: comment text
+    // Secrets never reach the model or the comment.
+    const safeFiles = files.map((f) => ({ ...f, patch: redactPatch(f.patch) }));
     const warningText = await llmClient.generateWarning({
       prTitle: pr.title,
       prAuthor: pr.author,
-      changedFiles,
-      memories,
-      hindsightReasoning: reflection.reasoning,
-      triggeredDirectives,
-      hasMemories: memories.length > 0,
-      hasDirectives: triggeredDirectives.length > 0,
-      reflectionSource: reflection.source,
-      memoryCount: hindsightClient.getStatus().memories.count,
+      changedFiles: safeFiles,
+      analysis,
+      memoryCount: memories.length,
     });
 
-    // Step 6: post (review first, plain comment as fallback)
     try {
       await github.postReviewComment(ref, pr.number, warningText, pr.headSha);
-      review.commentPosted = true;
+      record.commentPosted = true;
     } catch (reviewErr) {
       console.warn(`[AGENT] Review comment failed (${reviewErr.status || reviewErr.message}); trying a plain comment`);
       try {
         await github.postIssueComment(ref, pr.number, warningText);
-        review.commentPosted = true;
+        record.commentPosted = true;
       } catch (issueErr) {
         throw new Error(`Could not post a comment to GitHub: ${issueErr.status || issueErr.message}`);
       }
     }
 
-    review.processingTime = `${Date.now() - startTime}ms`;
-    reviewStore.addReview(review);
-    console.log(`[AGENT] PR #${pr.number} reviewed in ${review.processingTime} (${review.severity}, ${memories.length} memories)`);
-    return review;
+    record.processingTime = `${Date.now() - startTime}ms`;
+    reviewStore.addReview(record);
+    console.log(`[AGENT] PR #${pr.number} reviewed in ${record.processingTime} (${record.severity}, ${record.memories.length} memories)`);
+    return record;
   } catch (err) {
-    review.status = 'error';
-    review.error = err.message;
-    review.processingTime = `${Date.now() - startTime}ms`;
-    reviewStore.addReview(review);
+    record.status = 'error';
+    record.error = err.message;
+    record.processingTime = `${Date.now() - startTime}ms`;
+    reviewStore.addReview(record);
     console.error(`[AGENT] PR #${pr.number} failed: ${err.message}`);
     throw err;
   }
 }
 
-// ============================================================================
-// EXPORTS
-// ============================================================================
-
-module.exports = {
-  processPR,
-  extractFunctionNames,
-};
+module.exports = { processPR, reviewFiles };

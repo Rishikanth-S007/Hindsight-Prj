@@ -21,28 +21,43 @@ const llm = require('./src/llmClient');
 llm.generateWarning(${JSON.stringify(ctx)}).then((t) => console.log('RESULT:' + JSON.stringify({ t })));
 `;
 
+const EMPTY = { severity: 'clear', matches: [], directives: [], annotations: [], stats: { filesWithoutPatch: 0 } };
+
 test('no memory loaded: the comment says the PR was NOT checked, never "looks safe"', async () => {
-  const r = await runNode(LLM({ prTitle: 'x', hasMemories: false, hasDirectives: false, memoryCount: 0, reflectionSource: 'fallback' }));
+  const r = await runNode(LLM({ prTitle: 'x', analysis: EMPTY, memoryCount: 0 }));
   assert.match(r.json.t, /not\*\* checked/);
   assert.doesNotMatch(r.json.t, /looks safe/i);
 });
 
 test('memories exist but nothing matched: states what was checked, claims no safety', async () => {
-  const r = await runNode(LLM({ prTitle: 'x', hasMemories: false, hasDirectives: false, memoryCount: 12, reflectionSource: 'fallback' }));
+  const r = await runNode(LLM({ prTitle: 'x', analysis: EMPTY, memoryCount: 12 }));
   assert.match(r.json.t, /checked against 12 memories/);
+  assert.match(r.json.t, /not that the change is risk-free/);
   assert.doesNotMatch(r.json.t, /looks safe/i);
 });
 
-test('without GROQ_API_KEY a match produces a deterministic comment with the matched history', async () => {
-  const r = await runNode(LLM({
-    prTitle: 'x', hasMemories: true, hasDirectives: true, memoryCount: 12, reflectionSource: 'fallback',
-    memories: [{ title: 'Payment retry cap', type: 'hotfix', severity: 'warning', resolution: 'Keep MAX_RETRIES at 3', sample: true }],
-    triggeredDirectives: ['Rate limiting must never be removed'],
-  }));
-  assert.match(r.json.t, /GROQ_API_KEY not set/);
+test('files without a text diff are mentioned in a no-match comment', async () => {
+  const r = await runNode(LLM({ prTitle: 'x', analysis: { ...EMPTY, stats: { filesWithoutPatch: 2 } }, memoryCount: 12 }));
+  assert.match(r.json.t, /2 changed file\(s\) had no text diff and were checked by path only/);
+});
+
+const MATCHED = {
+  severity: 'critical',
+  matches: [{ memory: { id: 'm1', title: 'Payment retry cap', type: 'hotfix', date: '2023-11-10', resolution: 'Keep MAX_RETRIES at 3', sample: true }, effectiveSeverity: 'warning', confidence: 'high' }],
+  directives: [{ id: 'rate-limit', text: 'Rate limiting must never be removed', severity: 'critical', hits: [{ file: 'src/api/routes.js', line: 12, side: 'old', reason: 'A line that applies rate limiting was removed.' }] }],
+  annotations: [{ kind: 'memory', refId: 'm1', file: 'src/payments/retry.js', line: 8, side: 'new' }],
+  stats: { filesWithoutPatch: 0 },
+};
+
+test('without GROQ_API_KEY a match produces a deterministic comment with file and line', async () => {
+  const r = await runNode(LLM({ prTitle: 'x', analysis: MATCHED, memoryCount: 12 }));
   assert.match(r.json.t, /Payment retry cap/);
   assert.match(r.json.t, /sample data/);
+  assert.match(r.json.t, /src\/payments\/retry\.js line 8/);
   assert.match(r.json.t, /Rate limiting must never be removed/);
+  assert.match(r.json.t, /src\/api\/routes\.js line 12 \(removed\)/);
+  assert.match(r.json.t, /Safer path: Keep MAX_RETRIES at 3/);
+  assert.match(r.json.t, /Critical\./);
 });
 
 test('reviewStore keeps the newest 20 and persists to DATA_DIR', async () => {

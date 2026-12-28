@@ -1,70 +1,28 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shadow Architect — Digital Tribal Historian</title>
-  <link rel="stylesheet" href="/style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shadow Architect</title>
+  <meta name="description" content="Warns on pull requests that touch code with a painful history.">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="container">
-    <!-- Header -->
-    <header class="header">
-      <div class="header-content">
-        <h1>⚔️ Shadow Architect</h1>
-        <p class="subtitle">Digital Tribal Historian — AI Memory for Engineering Teams</p>
-        <div class="status-indicator-container" style="margin-top: 1rem; display: flex; align-items: center; justify-content: center; gap: 8px;">
-          <div class="pulsing-dot" id="statusDot"></div>
-          <span id="statusText" style="font-size: 0.9rem; color: #a7f3d0;">Watching for PRs...</span>
-        </div>
-      </div>
-    </header>
-
-    <!-- Main Dashboard -->
-    <div class="dashboard">
-      <!-- Left Panel: Memory Store -->
-      <div class="panel memory-panel">
-        <div class="panel-header">
-          <h2>Memory Bank</h2>
-          <p class="panel-subtitle">Curated Institutional Memory</p>
-        </div>
-
-        <div class="search-box">
-          <input
-            type="text"
-            id="memorySearch"
-            placeholder="Filter by filename..."
-            class="search-input"
-          />
-        </div>
-
-        <div class="memories-container" id="memoriesContainer">
-          <div class="loading">Loading memories...</div>
-        </div>
-      </div>
-
-      <!-- Right Panel: Recent Reviews -->
-      <div class="panel reviews-panel">
-        <div class="panel-header">
-          <h2>Agentic Reviews</h2>
-          <p class="panel-subtitle">Hindsight Reasoning in Action</p>
-        </div>
-
-        <div class="reviews-container" id="reviewsContainer">
-          <div class="empty-state">
-            <p>No reviews yet</p>
-            <p class="empty-hint">Open a PR on your connected repository to trigger analysis</p>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Footer -->
-    <footer class="footer">
-      <p>Shadow Architect v1.0.0 — Powered by Hindsight Memory + Groq LLM</p>
-    </footer>
+  <a class="skip" href="#view">Skip to content</a>
+  <div id="strip" class="strip" role="status" aria-live="polite"></div>
+  <div class="shell">
+    <nav aria-label="Sections">
+      <div class="brand">Shadow<br> Architect</div>
+      <a href="#/reviews" data-route="reviews">Reviews <span class="count" id="count-reviews"></span></a>
+      <a href="#/memory" data-route="memory">Memory bank <span class="count" id="count-memory"></span></a>
+      <a href="#/status" data-route="status">Status</a>
+      <p class="tagline" id="tagline">Warns on pull requests that touch code with a painful history.</p>
+    </nav>
+    <main id="view" tabindex="-1">
+      <p class="loading">Loading…</p>
+    </main>
   </div>
-
-  <script src="/dashboard.js"></script>
+  <noscript><p class="loading">This dashboard needs JavaScript.</p></noscript>
+  <script src="app.js"></script>
 </body>
 </html>

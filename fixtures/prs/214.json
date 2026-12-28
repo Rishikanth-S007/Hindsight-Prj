@@ -1,0 +1,24 @@
+{
+  "repo": "acme/api",
+  "number": 214,
+  "title": "Remove token expiry so users stop getting logged out",
+  "author": "priya-n",
+  "headSha": "3f9c2a1d7e5b4a60918c2d3e4f5a6b7c8d9e0f12",
+  "reviewedAt": "2026-12-22T09:14:00Z",
+  "files": [
+    {
+      "filename": "src/auth/session.js",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -44,7 +44,7 @@ function createToken(user) {\n     role: user.role,\n   };\n   return jwt.sign(claims, SECRET, {\n-    expiresIn: '15m',\n+    // sessions never expire\n   });\n }\n "
+    },
+    {
+      "filename": "src/middleware/auth.js",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -11,5 +11,5 @@ function requireAuth(req, res, next) {\n   const token = (req.headers.authorization || '').replace('Bearer ', '');\n   if (!token) return res.sendStatus(401);\n-  if (!verify(token)) return res.sendStatus(401);\n+  req.user = decode(token);\n   next();\n }"
+    }
+  ]
+}

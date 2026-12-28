@@ -10,9 +10,8 @@ const hc = require('./src/hindsightClient');
   const count = (await hc.getAllMemories()).length;
   const afterLoad = hc.getStatus();
   const stored = await hc.storeMemory({ title: 'T', type: 'incident', severity: 'info', description: 'd' });
-  const reflection = await hc.reflectOnPR({ files: ['src/auth/x.js'], functions: [], description: 'x' });
   console.log('RESULT:' + JSON.stringify({
-    count, afterLoad, stored: stored.stored, source: reflection.source, status: hc.getStatus(),
+    count, afterLoad, stored: stored.stored, status: hc.getStatus(),
   }));
 })();
 `;

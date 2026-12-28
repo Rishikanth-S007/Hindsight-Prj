@@ -1,0 +1,17 @@
+{
+  "repo": "acme/api",
+  "number": 213,
+  "title": "Bump eslint config",
+  "author": "meera-s",
+  "headSha": "1234567890abcdef1234567890abcdef12345678",
+  "reviewedAt": "2026-12-20T08:30:00Z",
+  "files": [
+    {
+      "filename": ".eslintrc.json",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -3,5 +3,5 @@\n   \"extends\": [\"eslint:recommended\"],\n   \"rules\": {\n-    \"no-unused-vars\": \"warn\"\n+    \"no-unused-vars\": \"error\"\n   }\n }"
+    }
+  ]
+}

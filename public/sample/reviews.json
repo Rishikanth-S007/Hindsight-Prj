@@ -1,0 +1,626 @@
+[
+  {
+    "id": "acme/api#214@3f9c2a1",
+    "status": "ok",
+    "source": "fixture",
+    "sample": true,
+    "repo": "acme/api",
+    "prNumber": 214,
+    "prTitle": "Remove token expiry so users stop getting logged out",
+    "prAuthor": "priya-n",
+    "headSha": "3f9c2a1d7e5b4a60918c2d3e4f5a6b7c8d9e0f12",
+    "severity": "critical",
+    "timestamp": "2026-12-22T09:14:00.000Z",
+    "filesScanned": 2,
+    "memoriesChecked": 12,
+    "commentPosted": null,
+    "memories": [
+      {
+        "id": "sample_01",
+        "title": "JWT token expiry removal caused memory leak — Incident #41",
+        "type": "incident",
+        "severity": "critical",
+        "effectiveSeverity": "critical",
+        "confidence": "high",
+        "date": "2024-02-15",
+        "sample": true,
+        "description": "In Feb 2024, removing the expiresIn option from jwt.sign() caused tokens to accumulate indefinitely in Redis. Memory grew at 2GB/hour. Production was down for 4 hours.",
+        "resolution": "Always include expiresIn. Use refresh token pattern (see PR #88) to fix login timeout issues instead of removing expiry.",
+        "saferPath": "",
+        "files": [
+          "src/auth/session.js",
+          "src/middleware/auth.js"
+        ]
+      }
+    ],
+    "directives": [
+      {
+        "id": "auth",
+        "text": "Never remove or weaken authentication mechanisms",
+        "severity": "critical"
+      }
+    ],
+    "annotations": [
+      {
+        "id": "a1",
+        "kind": "memory",
+        "refId": "sample_01",
+        "severity": "critical",
+        "confidence": "high",
+        "file": "src/auth/session.js",
+        "line": 47,
+        "side": "old",
+        "reasons": [
+          "The file is src/auth/session.js",
+          "The change is inside createToken"
+        ]
+      },
+      {
+        "id": "a2",
+        "kind": "memory",
+        "refId": "sample_01",
+        "severity": "critical",
+        "confidence": "high",
+        "file": "src/middleware/auth.js",
+        "line": 13,
+        "side": "old",
+        "reasons": [
+          "The file is src/middleware/auth.js"
+        ]
+      },
+      {
+        "id": "a3",
+        "kind": "directive",
+        "refId": "auth",
+        "severity": "critical",
+        "confidence": "high",
+        "file": "src/auth/session.js",
+        "line": 47,
+        "side": "old",
+        "reasons": [
+          "A line that checks or limits authentication was removed."
+        ]
+      },
+      {
+        "id": "a4",
+        "kind": "directive",
+        "refId": "auth",
+        "severity": "critical",
+        "confidence": "high",
+        "file": "src/middleware/auth.js",
+        "line": 13,
+        "side": "old",
+        "reasons": [
+          "A line that checks or limits authentication was removed."
+        ]
+      }
+    ],
+    "files": [
+      {
+        "filename": "src/auth/session.js",
+        "previousFilename": null,
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patchState": "ok",
+        "patchNote": null,
+        "hunks": [
+          {
+            "header": "function createToken(user) {",
+            "trimmed": false,
+            "lines": [
+              {
+                "type": "ctx",
+                "oldNo": 44,
+                "newNo": 44,
+                "text": "    role: user.role,"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 45,
+                "newNo": 45,
+                "text": "  };"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 46,
+                "newNo": 46,
+                "text": "  return jwt.sign(claims, SECRET, {"
+              },
+              {
+                "type": "del",
+                "oldNo": 47,
+                "newNo": null,
+                "text": "    expiresIn: '15m',"
+              },
+              {
+                "type": "add",
+                "oldNo": null,
+                "newNo": 47,
+                "text": "    // sessions never expire"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 48,
+                "newNo": 48,
+                "text": "  });"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 49,
+                "newNo": 49,
+                "text": "}"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 50,
+                "newNo": 50,
+                "text": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "filename": "src/middleware/auth.js",
+        "previousFilename": null,
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patchState": "ok",
+        "patchNote": null,
+        "hunks": [
+          {
+            "header": "function requireAuth(req, res, next) {",
+            "trimmed": false,
+            "lines": [
+              {
+                "type": "ctx",
+                "oldNo": 11,
+                "newNo": 11,
+                "text": "  const token = (req.headers.authorization || '').replace('Bearer ', '');"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 12,
+                "newNo": 12,
+                "text": "  if (!token) return res.sendStatus(401);"
+              },
+              {
+                "type": "del",
+                "oldNo": 13,
+                "newNo": null,
+                "text": "  if (!verify(token)) return res.sendStatus(401);"
+              },
+              {
+                "type": "add",
+                "oldNo": null,
+                "newNo": 13,
+                "text": "  req.user = decode(token);"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 14,
+                "newNo": 14,
+                "text": "  next();"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 15,
+                "newNo": 15,
+                "text": "}"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "acme/api#211@8a1b2c3",
+    "status": "ok",
+    "source": "fixture",
+    "sample": true,
+    "repo": "acme/api",
+    "prNumber": 211,
+    "prTitle": "Retry failed payments up to 10 times",
+    "prAuthor": "arjun-k",
+    "headSha": "8a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+    "severity": "critical",
+    "timestamp": "2026-12-21T16:40:00.000Z",
+    "filesScanned": 1,
+    "memoriesChecked": 12,
+    "commentPosted": null,
+    "memories": [
+      {
+        "id": "sample_02",
+        "title": "Payment retry MAX_RETRIES capped at 3 by Stripe requirement",
+        "type": "hotfix",
+        "severity": "warning",
+        "effectiveSeverity": "warning",
+        "confidence": "high",
+        "date": "2023-11-10",
+        "sample": true,
+        "description": "Nov 2023: Stripe flagged our account for duplicate charge attempts during retries. We were retrying up to 15 times. Stripe threatened account suspension.",
+        "resolution": "MAX_RETRIES must stay at 3 or below. Use exponential backoff instead of increasing retries. Contact Stripe support for persistent failures.",
+        "saferPath": "",
+        "files": [
+          "src/payments/retry.js",
+          "src/services/paymentService.js"
+        ]
+      }
+    ],
+    "directives": [
+      {
+        "id": "payment-retry",
+        "text": "Payment retry logic must not be modified without security review",
+        "severity": "critical"
+      }
+    ],
+    "annotations": [
+      {
+        "id": "a1",
+        "kind": "memory",
+        "refId": "sample_02",
+        "severity": "warning",
+        "confidence": "high",
+        "file": "src/payments/retry.js",
+        "line": 3,
+        "side": "old",
+        "reasons": [
+          "The file is src/payments/retry.js"
+        ]
+      },
+      {
+        "id": "a2",
+        "kind": "directive",
+        "refId": "payment-retry",
+        "severity": "critical",
+        "confidence": "high",
+        "file": "src/payments/retry.js",
+        "line": 3,
+        "side": "new",
+        "reasons": [
+          "Retry or backoff logic in a payment file changed."
+        ]
+      },
+      {
+        "id": "a3",
+        "kind": "directive",
+        "refId": "payment-retry",
+        "severity": "critical",
+        "confidence": "high",
+        "file": "src/payments/retry.js",
+        "line": 3,
+        "side": "old",
+        "reasons": [
+          "Retry or backoff logic in a payment file changed."
+        ]
+      },
+      {
+        "id": "a4",
+        "kind": "directive",
+        "refId": "payment-retry",
+        "severity": "critical",
+        "confidence": "high",
+        "file": "src/payments/retry.js",
+        "line": 10,
+        "side": "old",
+        "reasons": [
+          "Retry or backoff logic in a payment file changed."
+        ]
+      }
+    ],
+    "files": [
+      {
+        "filename": "src/payments/retry.js",
+        "previousFilename": null,
+        "status": "modified",
+        "additions": 2,
+        "deletions": 2,
+        "patchState": "ok",
+        "patchNote": null,
+        "hunks": [
+          {
+            "header": "",
+            "trimmed": false,
+            "lines": [
+              {
+                "type": "ctx",
+                "oldNo": 1,
+                "newNo": 1,
+                "text": "const stripe = require('./stripeClient');"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 2,
+                "newNo": 2,
+                "text": ""
+              },
+              {
+                "type": "del",
+                "oldNo": 3,
+                "newNo": null,
+                "text": "const MAX_RETRIES = 3;"
+              },
+              {
+                "type": "add",
+                "oldNo": null,
+                "newNo": 3,
+                "text": "const MAX_RETRIES = 10;"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 4,
+                "newNo": 4,
+                "text": ""
+              },
+              {
+                "type": "ctx",
+                "oldNo": 5,
+                "newNo": 5,
+                "text": "async function retryPayment(order, attempt = 1) {"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 6,
+                "newNo": 6,
+                "text": "  try {"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 7,
+                "newNo": 7,
+                "text": "    return await stripe.charge(order);"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 8,
+                "newNo": 8,
+                "text": "  } catch (err) {"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 9,
+                "newNo": 9,
+                "text": "    if (attempt >= MAX_RETRIES) throw err;"
+              },
+              {
+                "type": "del",
+                "oldNo": 10,
+                "newNo": null,
+                "text": "    await sleep(2 ** attempt * 100);"
+              },
+              {
+                "type": "add",
+                "oldNo": null,
+                "newNo": 10,
+                "text": "    await sleep(50);"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 11,
+                "newNo": 11,
+                "text": "    return retryPayment(order, attempt + 1);"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 12,
+                "newNo": 12,
+                "text": "  }"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 13,
+                "newNo": 13,
+                "text": "}"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "acme/api#216@c0ffee1",
+    "status": "ok",
+    "source": "fixture",
+    "sample": true,
+    "repo": "acme/api",
+    "prNumber": 216,
+    "prTitle": "Move the uploads bucket policy into Terraform",
+    "prAuthor": "meera-s",
+    "headSha": "c0ffee1234567890abcdef1234567890abcdef12",
+    "severity": "critical",
+    "timestamp": "2026-12-20T11:05:00.000Z",
+    "filesScanned": 2,
+    "memoriesChecked": 12,
+    "commentPosted": null,
+    "memories": [
+      {
+        "id": "sample_08",
+        "title": "S3 bucket permissions misconfigured — staging config copied to prod",
+        "type": "incident",
+        "severity": "critical",
+        "effectiveSeverity": "critical",
+        "confidence": "high",
+        "date": "2023-07-15",
+        "sample": true,
+        "description": "July 2023: Staging environment had permissive S3 bucket policies for development. This configuration was accidentally copied to production bucket. Public-readable user data was exposed.",
+        "resolution": "Use different terraform workspaces for prod/staging. Add bucket policy validations in CI/CD. Never use permissive policies in production.",
+        "saferPath": "",
+        "files": [
+          "src/services/s3Service.js",
+          "terraform/s3.tf"
+        ]
+      },
+      {
+        "id": "sample_03",
+        "title": "Monolith split abandoned after database coupling discovered",
+        "type": "arch_decision",
+        "severity": "warning",
+        "effectiveSeverity": "warning",
+        "confidence": "medium",
+        "date": "2023-08-20",
+        "sample": true,
+        "description": "Q3 2023: Attempted to split user service into microservice. Discovered 47 direct database joins between user and order tables. Rollback took 2 weeks.",
+        "resolution": "Any service split must first go through the data decoupling RFC (docs/rfcs/service-split.md). Do not split services without completing that checklist.",
+        "saferPath": "",
+        "files": [
+          "src/services/",
+          "src/models/"
+        ]
+      }
+    ],
+    "directives": [],
+    "annotations": [
+      {
+        "id": "a1",
+        "kind": "memory",
+        "refId": "sample_08",
+        "severity": "critical",
+        "confidence": "high",
+        "file": "src/services/s3Service.js",
+        "line": 23,
+        "side": "old",
+        "reasons": [
+          "The file is src/services/s3Service.js"
+        ]
+      },
+      {
+        "id": "a2",
+        "kind": "memory",
+        "refId": "sample_08",
+        "severity": "critical",
+        "confidence": "high",
+        "file": "terraform/s3.tf",
+        "line": null,
+        "side": null,
+        "reasons": [
+          "The file is terraform/s3.tf"
+        ]
+      },
+      {
+        "id": "a3",
+        "kind": "memory",
+        "refId": "sample_03",
+        "severity": "warning",
+        "confidence": "medium",
+        "file": "src/services/s3Service.js",
+        "line": 23,
+        "side": "old",
+        "reasons": [
+          "The file is inside src/services/"
+        ]
+      }
+    ],
+    "files": [
+      {
+        "filename": "src/services/s3Service.js",
+        "previousFilename": null,
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patchState": "ok",
+        "patchNote": null,
+        "hunks": [
+          {
+            "header": "class S3Service {",
+            "trimmed": false,
+            "lines": [
+              {
+                "type": "ctx",
+                "oldNo": 20,
+                "newNo": 20,
+                "text": "    this.client = new S3Client({ region });"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 21,
+                "newNo": 21,
+                "text": "  }"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 22,
+                "newNo": 22,
+                "text": ""
+              },
+              {
+                "type": "del",
+                "oldNo": 23,
+                "newNo": null,
+                "text": "  bucketName() { return process.env.STAGING_BUCKET; }"
+              },
+              {
+                "type": "add",
+                "oldNo": null,
+                "newNo": 23,
+                "text": "  bucketName() { return process.env.UPLOADS_BUCKET; }"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 24,
+                "newNo": 24,
+                "text": ""
+              },
+              {
+                "type": "ctx",
+                "oldNo": 25,
+                "newNo": 25,
+                "text": "  async upload(key, body) {"
+              },
+              {
+                "type": "ctx",
+                "oldNo": 26,
+                "newNo": 26,
+                "text": "    return this.client.send(new PutObjectCommand({ Bucket: this.bucketName(), Key: key, Body: body }));"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "filename": "terraform/s3.tf",
+        "previousFilename": null,
+        "status": "modified",
+        "additions": 412,
+        "deletions": 380,
+        "patchState": "missing",
+        "patchNote": "GitHub returned no text diff for this file (it is binary, or too large to include). It was matched by path only.",
+        "hunks": []
+      }
+    ]
+  },
+  {
+    "id": "acme/api#213@1234567",
+    "status": "ok",
+    "source": "fixture",
+    "sample": true,
+    "repo": "acme/api",
+    "prNumber": 213,
+    "prTitle": "Bump eslint config",
+    "prAuthor": "meera-s",
+    "headSha": "1234567890abcdef1234567890abcdef12345678",
+    "severity": "clear",
+    "timestamp": "2026-12-20T08:30:00.000Z",
+    "filesScanned": 1,
+    "memoriesChecked": 12,
+    "commentPosted": null,
+    "memories": [],
+    "directives": [],
+    "annotations": [],
+    "files": [
+      {
+        "filename": ".eslintrc.json",
+        "previousFilename": null,
+        "status": "modified",
+        "additions": 1,
+        "deletions": 1,
+        "patchState": "ok",
+        "patchNote": null,
+        "hunks": []
+      }
+    ]
+  }
+]

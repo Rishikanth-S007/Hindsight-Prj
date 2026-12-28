@@ -1,0 +1,24 @@
+{
+  "repo": "acme/api",
+  "number": 216,
+  "title": "Move the uploads bucket policy into Terraform",
+  "author": "meera-s",
+  "headSha": "c0ffee1234567890abcdef1234567890abcdef12",
+  "reviewedAt": "2026-12-20T11:05:00Z",
+  "files": [
+    {
+      "filename": "src/services/s3Service.js",
+      "status": "modified",
+      "additions": 1,
+      "deletions": 1,
+      "patch": "@@ -20,7 +20,7 @@ class S3Service {\n     this.client = new S3Client({ region });\n   }\n \n-  bucketName() { return process.env.STAGING_BUCKET; }\n+  bucketName() { return process.env.UPLOADS_BUCKET; }\n \n   async upload(key, body) {\n     return this.client.send(new PutObjectCommand({ Bucket: this.bucketName(), Key: key, Body: body }));"
+    },
+    {
+      "filename": "terraform/s3.tf",
+      "status": "modified",
+      "additions": 412,
+      "deletions": 380,
+      "patch": null
+    }
+  ]
+}
