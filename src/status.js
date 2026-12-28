@@ -72,7 +72,11 @@ function describeStartup(cfg, st) {
       : 'Webhook: GITHUB_WEBHOOK_SECRET not set. POST /webhook will reject every request.'
   );
   if (!cfg.github.tokenConfigured) warn('GitHub: GITHUB_TOKEN not set. Posting PR comments will fail.');
-  if (!cfg.github.owner || !cfg.github.repo) warn('GitHub: GITHUB_OWNER / GITHUB_REPO not set.');
+  if (cfg.github.owner && cfg.github.repo) {
+    info(`GitHub: reviewing ${cfg.github.owner}/${cfg.github.repo} only`);
+  } else {
+    info('GitHub: GITHUB_OWNER / GITHUB_REPO not set, so any repository that signs with the webhook secret is reviewed.');
+  }
 
   return lines;
 }

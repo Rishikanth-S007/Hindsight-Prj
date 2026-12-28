@@ -1,22 +1,23 @@
 // Shadow Architect - review store
-// Keeps the last 20 PR reviews in memory and mirrors them to data/reviews.json.
-// Lives in its own module so agentCore no longer has to import server.js.
+// Keeps the last 20 PR reviews in memory and mirrors them to data/reviews.json
+// with atomic writes. A corrupt file is moved aside, never silently overwritten.
 
-const fs = require('fs');
-const path = require('path');
 const { config } = require('./config');
+const { writeJsonAtomic, readJson, quarantine } = require('./jsonFile');
 
 const MAX_REVIEWS = 20;
 let reviews = null;
 
 function load() {
+  const file = config.paths.reviewsFile;
+  const result = readJson(file);
+  if (result.status === 'ok' && Array.isArray(result.data)) return result.data.slice(0, MAX_REVIEWS);
+  if (result.status === 'missing') return [];
   try {
-    if (fs.existsSync(config.paths.reviewsFile)) {
-      const parsed = JSON.parse(fs.readFileSync(config.paths.reviewsFile, 'utf8'));
-      if (Array.isArray(parsed)) return parsed.slice(0, MAX_REVIEWS);
-    }
+    const moved = quarantine(file);
+    console.warn(`[REVIEWS] reviews.json was unreadable; kept a copy at ${moved}`);
   } catch (err) {
-    console.warn('[REVIEWS] Could not read reviews from disk:', err.message);
+    console.warn('[REVIEWS] reviews.json was unreadable and could not be moved:', err.message);
   }
   return [];
 }
@@ -29,12 +30,11 @@ function getReviews() {
 function addReview(review) {
   reviews = [review, ...getReviews()].slice(0, MAX_REVIEWS);
   try {
-    fs.mkdirSync(path.dirname(config.paths.reviewsFile), { recursive: true });
-    fs.writeFileSync(config.paths.reviewsFile, JSON.stringify(reviews, null, 2));
+    writeJsonAtomic(config.paths.reviewsFile, reviews);
   } catch (err) {
     console.warn('[REVIEWS] Could not save reviews to disk:', err.message);
   }
-  console.log(`[REVIEWS] Logged review for PR #${review.prNumber}`);
+  console.log(`[REVIEWS] Logged ${review.status || 'ok'} review for PR #${review.prNumber}`);
 }
 
 // Test helper: drop the in-memory copy so the next read goes back to disk.

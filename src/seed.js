@@ -7,11 +7,10 @@
 // Hindsight is configured (HINDSIGHT_API_KEY + HINDSIGHT_BANK_ID). Otherwise it
 // stays local-only and says so.
 
-const fs = require('fs');
-const path = require('path');
 const { config } = require('./config');
 const hindsightClient = require('./hindsightClient');
 const { sampleMemories } = require('./sampleMemories');
+const { writeJsonAtomic } = require('./jsonFile');
 
 async function seed() {
   console.log(`[SEED] ${sampleMemories.length} sample memories (fictional sample data)`);
@@ -29,8 +28,7 @@ async function seed() {
     console.log('[SEED] Hindsight not configured: writing the local file only');
   }
 
-  fs.mkdirSync(path.dirname(config.paths.memoriesFile), { recursive: true });
-  fs.writeFileSync(config.paths.memoriesFile, JSON.stringify(sampleMemories, null, 2));
+  writeJsonAtomic(config.paths.memoriesFile, sampleMemories);
   console.log(`[SEED] Wrote ${sampleMemories.length} memories to ${config.paths.memoriesFile}`);
   return { pushed, failed };
 }

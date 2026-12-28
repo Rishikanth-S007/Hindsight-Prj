@@ -83,3 +83,20 @@ test('publicSummary never contains secret values', () => {
   assert.ok(!text.includes('my-bank'));
   assert.equal(publicSummary(c).github.repo, 'me/demo');
 });
+
+test('webhook concurrency defaults to 2 and is bounded to 1..10', () => {
+  assert.equal(buildConfig({}).webhook.concurrency, 2);
+  assert.equal(buildConfig({ WEBHOOK_CONCURRENCY: '5' }).webhook.concurrency, 5);
+  for (const v of ['0', '11', 'x', '-1']) assert.equal(buildConfig({ WEBHOOK_CONCURRENCY: v }).webhook.concurrency, 2);
+});
+
+test('GITHUB_API_URL defaults to api.github.com and can be overridden', () => {
+  assert.equal(buildConfig({}).github.apiUrl, 'https://api.github.com');
+  assert.equal(buildConfig({ GITHUB_API_URL: 'http://localhost:9' }).github.apiUrl, 'http://localhost:9');
+});
+
+test('setting only one of GITHUB_OWNER / GITHUB_REPO warns that no restriction applies', () => {
+  assert.match(buildConfig({ GITHUB_OWNER: 'me' }).warnings.join('\n'), /no restriction applies/);
+  assert.match(buildConfig({ GITHUB_REPO: 'r' }).warnings.join('\n'), /no restriction applies/);
+  assert.deepEqual(buildConfig({ GITHUB_OWNER: 'me', GITHUB_REPO: 'r' }).warnings, []);
+});

@@ -5,6 +5,7 @@ const githubClient = require('./githubClient');
 const hindsightClient = require('./hindsightClient');
 const llmClient = require('./llmClient');
 const reviewStore = require('./reviewStore');
+const { parsePullRequest } = require('./webhook');
 
 // ============================================================================
 // REGEX PATTERNS - Extract function names from diffs
@@ -45,136 +46,119 @@ function extractFunctionNames(patches) {
 // ============================================================================
 // Main Function: Process PR
 // ============================================================================
-// This is the core orchestrator that runs on every PR event
+// Runs once per accepted webhook. Records a review either way, and THROWS on
+// failure so the caller can log it and let GitHub redeliver. It never posts a
+// "looks fine" comment because a step failed.
 
-async function processPR(payload) {
+async function processPR(payload, deps = {}) {
+  const github = deps.githubClient || githubClient;
   const startTime = Date.now();
-  let commentPosted = false;
-  let overallSeverity = 'clear';
+
+  const pr = parsePullRequest(payload);
+  if (!pr) throw new Error('Malformed pull_request payload');
+  const ref = { owner: pr.owner, repo: pr.repo };
+
+  const review = {
+    status: 'ok',
+    repo: `${pr.owner}/${pr.repo}`,
+    prNumber: pr.number,
+    prTitle: pr.title,
+    prAuthor: pr.author,
+    severity: 'clear',
+    memoriesFound: 0,
+    memoryTitles: [],
+    directivesTriggered: 0,
+    hindsightSource: null,
+    filesScanned: 0,
+    commentPosted: false,
+    timestamp: new Date().toISOString(),
+  };
 
   try {
-    // Step 1: Extract PR metadata
-    console.log(`[AGENT] Processing PR webhook`);
+    console.log(`[AGENT] PR ${review.repo}#${pr.number}: "${pr.title}" by ${pr.author}`);
 
-    const prNumber = payload.pull_request.number;
-    const prTitle = payload.pull_request.title;
-    const prAuthor = payload.pull_request.user.login;
-    const commitId = payload.pull_request.head.sha;
+    // Step 1: changed files (throws if GitHub cannot be reached)
+    const { files: changedFiles, scanned, truncated } = await github.getPRFiles(ref, pr.number);
+    review.filesScanned = scanned;
+    if (truncated) review.note = `Only the first ${scanned} files were scanned.`;
 
-    console.log(`[AGENT] PR #${prNumber}: "${prTitle}" by ${prAuthor}`);
-
-    // Step 2: Fetch changed files from GitHub
-    console.log(`[AGENT] Fetching changed files...`);
-
-    const changedFiles = await githubClient.getPRFiles(prNumber);
-    if (!changedFiles || changedFiles.length === 0) {
-      console.log(`[AGENT] No files found for PR #${prNumber}`);
-      return;
+    if (changedFiles.length === 0) {
+      review.status = 'skipped';
+      review.note = 'No text diffs to review (binary or very large files only).';
+      review.processingTime = `${Date.now() - startTime}ms`;
+      reviewStore.addReview(review);
+      console.log(`[AGENT] PR #${pr.number}: nothing reviewable, skipped`);
+      return review;
     }
 
-    console.log(`[AGENT] Found ${changedFiles.length} changed files`);
-
-    // Step 3: Extract searchable context from diffs
-    console.log(`[AGENT] Extracting context from diffs...`);
-
-    const filenames = changedFiles.map(f => f.filename);
-    const patches = changedFiles.map(f => f.patch);
+    // Step 2: searchable context from the diffs
+    const filenames = changedFiles.map((f) => f.filename);
+    const patches = changedFiles.map((f) => f.patch);
     const functions = extractFunctionNames(patches);
 
-    console.log(`[AGENT] Extracted ${functions.length} function names: ${functions.slice(0, 5).join(', ')}${functions.length > 5 ? '...' : ''}`);
-
-    // Step 4: Reflect on PR using Hindsight agentic reasoning
-    console.log(`[AGENT] Reflecting on PR with Hindsight agentic reasoning...`);
-
+    // Step 3: reflect against stored memory
     const reflection = await hindsightClient.reflectOnPR({
       files: filenames,
-      functions: functions,
-      description: prTitle,
+      functions,
+      description: pr.title,
       diff: patches.join('\n'),
     });
 
     const memories = reflection.basedOn?.memories || [];
     const triggeredDirectives = reflection.basedOn?.directives || [];
-    const hindsightReasoning = reflection.reasoning;
-    const reflectionSource = reflection.source;
+    review.hindsightSource = reflection.source;
+    review.memoriesFound = memories.length;
+    review.memoryTitles = memories.map((m) => m.title);
+    review.directivesTriggered = triggeredDirectives.length;
 
-    console.log(`[AGENT] Reflection complete: ${memories.length} memories, ${triggeredDirectives.length} directives, source: ${reflectionSource}`);
-
-    // Step 5: Determine overall severity
+    // Step 4: overall severity
     if (triggeredDirectives.length > 0) {
-      overallSeverity = 'critical';  // Directive violations are always critical
-    } else if (memories.length > 0) {
-      if (memories.some(m => m.severity === 'critical')) {
-        overallSeverity = 'critical';
-      } else if (memories.some(m => m.severity === 'warning')) {
-        overallSeverity = 'warning';
-      }
+      review.severity = 'critical';
+    } else if (memories.some((m) => m.severity === 'critical')) {
+      review.severity = 'critical';
+    } else if (memories.some((m) => m.severity === 'warning')) {
+      review.severity = 'warning';
     }
 
-    console.log(`[AGENT] Overall severity: ${overallSeverity}`);
-
-    // Step 6: Generate warning text from LLM with Hindsight context
-    console.log(`[AGENT] Generating warning from LLM with Hindsight reasoning...`);
-
+    // Step 5: comment text
     const warningText = await llmClient.generateWarning({
-      prTitle,
-      prAuthor,
+      prTitle: pr.title,
+      prAuthor: pr.author,
       changedFiles,
       memories,
-      hindsightReasoning,
+      hindsightReasoning: reflection.reasoning,
       triggeredDirectives,
       hasMemories: memories.length > 0,
       hasDirectives: triggeredDirectives.length > 0,
-      reflectionSource,
+      reflectionSource: reflection.source,
       memoryCount: hindsightClient.getStatus().memories.count,
     });
 
-    console.log(`[AGENT] Warning generated (${warningText.length} chars)`);
-
-    // Step 7: Post comment to GitHub
-    console.log(`[AGENT] Posting comment to GitHub...`);
-
+    // Step 6: post (review first, plain comment as fallback)
     try {
-      await githubClient.postReviewComment(prNumber, warningText, commitId);
-      commentPosted = true;
-      console.log(`[AGENT] ✓ Review comment posted`);
+      await github.postReviewComment(ref, pr.number, warningText, pr.headSha);
+      review.commentPosted = true;
     } catch (reviewErr) {
-      console.log(`[AGENT] Review comment failed, trying issue comment...`);
-
+      console.warn(`[AGENT] Review comment failed (${reviewErr.status || reviewErr.message}); trying a plain comment`);
       try {
-        await githubClient.postIssueComment(prNumber, warningText);
-        commentPosted = true;
-        console.log(`[AGENT] ✓ Issue comment posted (fallback)`);
+        await github.postIssueComment(ref, pr.number, warningText);
+        review.commentPosted = true;
       } catch (issueErr) {
-        console.error(`[AGENT] Both comment methods failed:`, issueErr.message);
+        throw new Error(`Could not post a comment to GitHub: ${issueErr.status || issueErr.message}`);
       }
     }
 
-    // Step 8: Log review to server's in-memory log
-    console.log(`[AGENT] Logging review...`);
-
-    const review = {
-      prNumber,
-      prTitle,
-      prAuthor,
-      severity: overallSeverity,
-      memoriesFound: memories.length,
-      memoryTitles: memories.map(m => m.title),
-      directivesTriggered: triggeredDirectives.length,
-      hindsightSource: reflectionSource,
-      timestamp: new Date().toISOString(),
-      commentPosted,
-      processingTime: `${Date.now() - startTime}ms`,
-    };
-
+    review.processingTime = `${Date.now() - startTime}ms`;
     reviewStore.addReview(review);
-
-    console.log(
-      `[AGENT] ✓ PR processed in ${Date.now() - startTime}ms (${overallSeverity} severity, ${memories.length} memories)`
-    );
+    console.log(`[AGENT] PR #${pr.number} reviewed in ${review.processingTime} (${review.severity}, ${memories.length} memories)`);
+    return review;
   } catch (err) {
-    console.error(`[AGENT] Error processing PR:`, err);
-    // Never crash the server - log and continue
+    review.status = 'error';
+    review.error = err.message;
+    review.processingTime = `${Date.now() - startTime}ms`;
+    reviewStore.addReview(review);
+    console.error(`[AGENT] PR #${pr.number} failed: ${err.message}`);
+    throw err;
   }
 }
 
@@ -184,4 +168,5 @@ async function processPR(payload) {
 
 module.exports = {
   processPR,
+  extractFunctionNames,
 };

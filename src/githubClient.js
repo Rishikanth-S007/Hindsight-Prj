@@ -1,138 +1,77 @@
-// Shadow Architect - GitHub Client
-// Handles all GitHub API interactions via Octokit
+// Shadow Architect - GitHub client
+// Every call takes the target repository as `{ owner, repo }` (taken from the
+// webhook payload), so one deployment never posts into the wrong repository.
 
 const { Octokit } = require('@octokit/rest');
 const { config } = require('./config');
 
-// Unauthenticated client when GITHUB_TOKEN is unset; calls then fail visibly.
-const octokit = new Octokit(config.github.token ? { auth: config.github.token } : {});
+const MAX_FILES = 300; // files scanned per PR (GitHub allows up to 3000)
 
-const owner = config.github.owner;
-const repo = config.github.repo;
-
-// ============================================================================
-// Function 1: Get PR Files
-// ============================================================================
-// Returns array of { filename, patch, status, additions, deletions }
-// Filters out binary files (no patch)
-
-async function getPRFiles(prNumber) {
-  try {
-    console.log(`[GITHUB] Fetching files for PR #${prNumber}`);
-    
-    const response = await octokit.rest.pulls.listFiles({
+function createGithubClient({ octokit }) {
+  // Returns { files, scanned, truncated }. `files` holds only files with a text
+  // patch (binary and very large files have none). Throws on any API error, so
+  // a failed fetch is never mistaken for "no changes".
+  async function getPRFiles({ owner, repo }, prNumber) {
+    const files = [];
+    let scanned = 0;
+    const pages = octokit.paginate.iterator(octokit.rest.pulls.listFiles, {
       owner,
       repo,
       pull_number: prNumber,
+      per_page: 100,
     });
 
-    // Filter out files without patches (binary files, deletions, etc)
-    const files = response.data
-      .filter(file => file.patch)
-      .map(file => ({
-        filename: file.filename,
-        patch: file.patch,
-        status: file.status,
-        additions: file.additions,
-        deletions: file.deletions,
-      }));
+    for await (const page of pages) {
+      for (const file of page.data) {
+        scanned++;
+        if (file.patch) {
+          files.push({
+            filename: file.filename,
+            patch: file.patch,
+            status: file.status,
+            additions: file.additions,
+            deletions: file.deletions,
+          });
+        }
+        if (scanned >= MAX_FILES) break;
+      }
+      if (scanned >= MAX_FILES) break;
+    }
 
-    console.log(`[GITHUB] Found ${files.length} files with patches`);
-    return files;
-  } catch (err) {
-    console.error('[GITHUB] Error fetching PR files:', err.message);
-    return [];
+    return { files, scanned, truncated: scanned >= MAX_FILES };
   }
-}
 
-// ============================================================================
-// Function 2: Get PR Details
-// ============================================================================
-// Returns { title, body, author, baseBranch, headBranch, url }
-
-async function getPRDetails(prNumber) {
-  try {
-    console.log(`[GITHUB] Fetching details for PR #${prNumber}`);
-    
-    const response = await octokit.rest.pulls.get({
-      owner,
-      repo,
-      pull_number: prNumber,
-    });
-
-    const pr = response.data;
-    return {
-      title: pr.title,
-      body: pr.body || '',
-      author: pr.user.login,
-      baseBranch: pr.base.ref,
-      headBranch: pr.head.ref,
-      url: pr.html_url,
-    };
-  } catch (err) {
-    console.error('[GITHUB] Error fetching PR details:', err.message);
-    return null;
-  }
-}
-
-// ============================================================================
-// Function 3: Post Review Comment
-// ============================================================================
-// Posts a comment as a PR review (visible inline)
-// event: 'COMMENT' means just a comment, not APPROVE or REQUEST_CHANGES
-
-async function postReviewComment(prNumber, body, commitId) {
-  try {
-    console.log(`[GITHUB] Posting review comment to PR #${prNumber}`);
-    
+  // Posts a review with event COMMENT (never approves or requests changes).
+  async function postReviewComment({ owner, repo }, prNumber, body, commitId) {
     const response = await octokit.rest.pulls.createReview({
       owner,
       repo,
       pull_number: prNumber,
       commit_id: commitId,
       event: 'COMMENT',
-      body: body,
+      body,
     });
-
-    console.log(`[GITHUB] Review comment posted successfully`);
     return response.data;
-  } catch (err) {
-    console.error('[GITHUB] Error posting review comment:', err.message);
-    throw err; // Let caller handle fallback
   }
-}
 
-// ============================================================================
-// Function 4: Post Issue Comment
-// ============================================================================
-// Fallback: posts a regular comment if review comment fails
-
-async function postIssueComment(prNumber, body) {
-  try {
-    console.log(`[GITHUB] Posting issue comment to PR #${prNumber}`);
-    
+  // Fallback: a plain PR comment.
+  async function postIssueComment({ owner, repo }, prNumber, body) {
     const response = await octokit.rest.issues.createComment({
       owner,
       repo,
       issue_number: prNumber,
-      body: body,
+      body,
     });
-
-    console.log(`[GITHUB] Issue comment posted successfully`);
     return response.data;
-  } catch (err) {
-    console.error('[GITHUB] Error posting issue comment:', err.message);
-    throw err;
   }
+
+  return { getPRFiles, postReviewComment, postIssueComment };
 }
 
-// ============================================================================
-// EXPORTS
-// ============================================================================
+const octokit = new Octokit({
+  ...(config.github.token ? { auth: config.github.token } : {}),
+  baseUrl: config.github.apiUrl,
+  request: { timeout: 15000 },
+});
 
-module.exports = {
-  getPRFiles,
-  getPRDetails,
-  postReviewComment,
-  postIssueComment,
-};
+module.exports = { createGithubClient, MAX_FILES, ...createGithubClient({ octokit }) };

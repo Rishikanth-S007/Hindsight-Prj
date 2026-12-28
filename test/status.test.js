@@ -84,3 +84,10 @@ test('GET /health, /api/reviews and /api/memories respond with JSON', async () =
     assert.ok(Array.isArray(await (await fetch(`${base}/api/memories`)).json()));
   });
 });
+
+test('startup report states whether the webhook is limited to one repository', () => {
+  const open = describeStartup(buildConfig({}), st()).join('\n');
+  assert.match(open, /any repository that signs with the webhook secret is reviewed/);
+  const strict = describeStartup(buildConfig({ GITHUB_OWNER: 'me', GITHUB_REPO: 'demo' }), st()).join('\n');
+  assert.match(strict, /reviewing me\/demo only/);
+});

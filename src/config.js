@@ -37,6 +37,11 @@ function parsePort(value) {
   return Number.isInteger(n) && n > 0 && n < 65536 ? n : 3000;
 }
 
+function parseConcurrency(value) {
+  const n = Number.parseInt(value, 10);
+  return Number.isInteger(n) && n >= 1 && n <= 10 ? n : 2;
+}
+
 function buildConfig(env = process.env, { envFileFound = true } = {}) {
   const warnings = [];
 
@@ -52,6 +57,9 @@ function buildConfig(env = process.env, { envFileFound = true } = {}) {
   if (bankIdSource === 'HINDSIGHT_PIPELINE_ID') {
     warnings.push('HINDSIGHT_PIPELINE_ID is a legacy name. Rename it to HINDSIGHT_BANK_ID.');
   }
+  if (Boolean(clean(env.GITHUB_OWNER)) !== Boolean(clean(env.GITHUB_REPO))) {
+    warnings.push('Set both GITHUB_OWNER and GITHUB_REPO to restrict reviews to one repository; with only one set, no restriction applies.');
+  }
   if (hindsightKey && !bankId) {
     warnings.push('HINDSIGHT_API_KEY is set but HINDSIGHT_BANK_ID is missing. Hindsight stays disabled.');
   }
@@ -66,6 +74,7 @@ function buildConfig(env = process.env, { envFileFound = true } = {}) {
     demoMode: bool(env.DEMO_MODE),
     adminToken: clean(env.ADMIN_TOKEN),
     envFileFound,
+    webhook: { concurrency: parseConcurrency(env.WEBHOOK_CONCURRENCY) },
     groq: {
       apiKey: clean(env.GROQ_API_KEY),
       model: clean(env.GROQ_MODEL) || 'openai/gpt-oss-120b',
@@ -76,6 +85,7 @@ function buildConfig(env = process.env, { envFileFound = true } = {}) {
       webhookSecret: clean(env.GITHUB_WEBHOOK_SECRET),
       owner: clean(env.GITHUB_OWNER),
       repo: clean(env.GITHUB_REPO),
+      apiUrl: clean(env.GITHUB_API_URL) || 'https://api.github.com',
       tokenConfigured: Boolean(clean(env.GITHUB_TOKEN)),
       webhookConfigured: Boolean(clean(env.GITHUB_WEBHOOK_SECRET)),
     },

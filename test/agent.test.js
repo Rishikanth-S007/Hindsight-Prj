@@ -1,0 +1,149 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { runNode, tmpDir, fakeGithub } = require('../test-support/helpers');
+
+const file = (name, patch = '+x') => ({ filename: name, patch, status: 'modified', additions: 1, deletions: 0 });
+const SHA = 'c'.repeat(40);
+
+const PAYLOAD = (owner = 'acme', repo = 'api', number = 7) => ({
+  action: 'opened',
+  pull_request: { number, title: 'Remove token expiry', user: { login: 'dev' }, head: { sha: SHA } },
+  repository: { name: repo, owner: { login: owner } },
+});
+
+const RUN = (payload) => `
+const { processPR } = require('./src/agentCore');
+const rs = require('./src/reviewStore');
+processPR(${JSON.stringify(payload)})
+  .then((r) => console.log('RESULT:' + JSON.stringify({ ok: true, review: r, stored: rs.getReviews() })))
+  .catch((e) => console.log('RESULT:' + JSON.stringify({ ok: false, message: e.message, stored: rs.getReviews() })));
+`;
+
+async function run(gh, payload, extraEnv = {}) {
+  const dir = tmpDir();
+  const r = await runNode(RUN(payload), {
+    DATA_DIR: dir, DEMO_MODE: '1', GITHUB_API_URL: gh.url, GITHUB_TOKEN: 'ghp_test', ...extraEnv,
+  });
+  assert.equal(r.code, 0, r.stderr);
+  return { ...r.json, dir };
+}
+
+test('getPRFiles follows pagination (250 files across 3 pages)', async () => {
+  const files = Array.from({ length: 250 }, (_, i) => file(`src/f${i}.js`));
+  const gh = await fakeGithub({ filesByPr: { 7: files } });
+  try {
+    const r = await runNode(`
+      require('./src/githubClient').getPRFiles({ owner: 'acme', repo: 'api' }, 7)
+        .then((x) => console.log('RESULT:' + JSON.stringify({ n: x.files.length, scanned: x.scanned, truncated: x.truncated })));
+    `, { GITHUB_API_URL: gh.url, GITHUB_TOKEN: 't' });
+    assert.deepEqual(r.json, { n: 250, scanned: 250, truncated: false });
+    assert.equal(gh.calls.filter((c) => c.method === 'GET').length, 3);
+  } finally { await gh.close(); }
+});
+
+test('getPRFiles stops at the cap and says so; files without a patch are counted but dropped', async () => {
+  const files = Array.from({ length: 400 }, (_, i) => (i % 2 ? { filename: `bin${i}.png` } : file(`src/f${i}.js`)));
+  const gh = await fakeGithub({ filesByPr: { 7: files } });
+  try {
+    const r = await runNode(`
+      require('./src/githubClient').getPRFiles({ owner: 'acme', repo: 'api' }, 7)
+        .then((x) => console.log('RESULT:' + JSON.stringify({ n: x.files.length, scanned: x.scanned, truncated: x.truncated })));
+    `, { GITHUB_API_URL: gh.url, GITHUB_TOKEN: 't' });
+    assert.deepEqual(r.json, { n: 150, scanned: 300, truncated: true });
+  } finally { await gh.close(); }
+});
+
+test('getPRFiles throws on an API error instead of returning an empty list', async () => {
+  const gh = await fakeGithub({ filesStatus: 500 });
+  try {
+    const r = await runNode(`
+      require('./src/githubClient').getPRFiles({ owner: 'acme', repo: 'api' }, 7)
+        .then(() => console.log('RESULT:{"threw":false}'))
+        .catch((e) => console.log('RESULT:{"threw":true}'));
+    `, { GITHUB_API_URL: gh.url, GITHUB_TOKEN: 't' });
+    assert.equal(r.json.threw, true);
+  } finally { await gh.close(); }
+});
+
+test('happy path: a matching file produces a review comment on the payload repo, logged as ok', async () => {
+  const gh = await fakeGithub({ filesByPr: { 7: [file('src/auth/session.js', '+const token = jwt.sign(p);')] } });
+  try {
+    const r = await run(gh, PAYLOAD());
+    assert.equal(r.ok, true);
+    const posts = gh.posts();
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].path, '/repos/acme/api/pulls/7/reviews');
+    assert.equal(posts[0].body.event, 'COMMENT');
+    assert.equal(posts[0].body.commit_id, SHA);
+    assert.match(posts[0].body.body, /JWT token expiry removal/);
+    assert.match(posts[0].body.body, /sample data/);
+    assert.equal(r.review.status, 'ok');
+    assert.equal(r.review.commentPosted, true);
+    assert.equal(r.review.severity, 'critical');
+    assert.equal(r.stored.length, 1);
+    assert.equal(fs.existsSync(path.join(r.dir, 'reviews.json')), true);
+  } finally { await gh.close(); }
+});
+
+test('comments go to the repository named in the payload, even if env names another', async () => {
+  const gh = await fakeGithub({ filesByPr: { 4: [file('src/auth/session.js')] } });
+  try {
+    await run(gh, PAYLOAD('other-org', 'other-repo', 4), { GITHUB_OWNER: 'env-owner', GITHUB_REPO: 'env-repo' });
+    assert.ok(gh.calls.every((c) => c.path.startsWith('/repos/other-org/other-repo/')), JSON.stringify(gh.calls.map((c) => c.path)));
+  } finally { await gh.close(); }
+});
+
+test('if the review endpoint fails, a plain issue comment is posted instead', async () => {
+  const gh = await fakeGithub({ filesByPr: { 7: [file('src/auth/session.js')] }, reviewStatus: 422 });
+  try {
+    const r = await run(gh, PAYLOAD());
+    assert.equal(r.ok, true);
+    assert.deepEqual(gh.posts().map((p) => p.path), ['/repos/acme/api/pulls/7/reviews', '/repos/acme/api/issues/7/comments']);
+    assert.equal(r.review.commentPosted, true);
+  } finally { await gh.close(); }
+});
+
+test('if both comment endpoints fail, processPR rejects and an error review is recorded', async () => {
+  const gh = await fakeGithub({ filesByPr: { 7: [file('src/auth/session.js')] }, reviewStatus: 422, issueStatus: 403 });
+  try {
+    const r = await run(gh, PAYLOAD());
+    assert.equal(r.ok, false);
+    assert.match(r.message, /Could not post a comment/);
+    assert.equal(r.stored[0].status, 'error');
+    assert.equal(r.stored[0].commentPosted, false);
+  } finally { await gh.close(); }
+});
+
+test('if GitHub cannot return the files, nothing is posted and the failure is recorded (no false "looks safe")', async () => {
+  const gh = await fakeGithub({ filesStatus: 500 });
+  try {
+    const r = await run(gh, PAYLOAD());
+    assert.equal(r.ok, false);
+    assert.equal(gh.posts().length, 0);
+    assert.equal(r.stored[0].status, 'error');
+    assert.ok(r.stored[0].error);
+  } finally { await gh.close(); }
+});
+
+test('a PR with only binary files is skipped and says why, with no comment', async () => {
+  const gh = await fakeGithub({ filesByPr: { 7: [{ filename: 'logo.png' }] } });
+  try {
+    const r = await run(gh, PAYLOAD());
+    assert.equal(r.ok, true);
+    assert.equal(r.review.status, 'skipped');
+    assert.match(r.review.note, /No text diffs/);
+    assert.equal(gh.posts().length, 0);
+  } finally { await gh.close(); }
+});
+
+test('a malformed payload is rejected before any network call', async () => {
+  const gh = await fakeGithub();
+  try {
+    const r = await run(gh, { action: 'opened' });
+    assert.equal(r.ok, false);
+    assert.match(r.message, /Malformed/);
+    assert.equal(gh.calls.length, 0);
+  } finally { await gh.close(); }
+});

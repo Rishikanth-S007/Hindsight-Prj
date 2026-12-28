@@ -58,4 +58,57 @@ async function fakeServer(handler) {
   };
 }
 
-module.exports = { ROOT, tmpDir, runNode, fakeServer };
+// A fake GitHub REST API: paginated PR files plus review / issue comment endpoints.
+// Records every request (with its JSON body) in `calls`.
+async function fakeGithub({ filesByPr = {}, filesStatus = 200, reviewStatus = 200, issueStatus = 200 } = {}) {
+  const calls = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const url = new URL(req.url, `http://${req.headers.host}`);
+      let body = null;
+      try { body = raw ? JSON.parse(raw) : null; } catch (_) { /* not json */ }
+      calls.push({ method: req.method, path: url.pathname, body });
+
+      const send = (status, obj, headers = {}) => {
+        res.writeHead(status, { 'content-type': 'application/json', ...headers });
+        res.end(JSON.stringify(obj));
+      };
+
+      let m = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/files$/);
+      if (m && req.method === 'GET') {
+        if (filesStatus !== 200) return send(filesStatus, { message: 'fake failure' });
+        const all = filesByPr[m[3]] || [];
+        const per = Number(url.searchParams.get('per_page') || 30);
+        const page = Number(url.searchParams.get('page') || 1);
+        const slice = all.slice((page - 1) * per, page * per);
+        const headers = {};
+        if (page * per < all.length) {
+          const next = new URL(url);
+          next.searchParams.set('page', String(page + 1));
+          headers.link = `<${next.toString()}>; rel="next"`;
+        }
+        return send(200, slice, headers);
+      }
+      m = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/reviews$/);
+      if (m && req.method === 'POST') {
+        return reviewStatus === 200 ? send(200, { id: 1 }) : send(reviewStatus, { message: 'fake failure' });
+      }
+      m = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)\/comments$/);
+      if (m && req.method === 'POST') {
+        return issueStatus === 201 || issueStatus === 200 ? send(201, { id: 2 }) : send(issueStatus, { message: 'fake failure' });
+      }
+      return send(404, { message: 'not found' });
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    calls,
+    posts: () => calls.filter((c) => c.method === 'POST'),
+    close: () => new Promise((r) => server.close(r)),
+  };
+}
+
+module.exports = { ROOT, tmpDir, runNode, fakeServer, fakeGithub };

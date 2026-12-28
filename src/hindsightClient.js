@@ -282,13 +282,6 @@ async function recallMemoriesInternal(queryContext) {
   }
 }
 
-// ── Legacy Recall Memories (for backward compatibility) ───────────────────────
-// Kept for backward compatibility but should migrate to reflect()
-async function recallMemories(queryContext) {
-  const reflection = await reflectOnPR(queryContext);
-  return reflection.basedOn.memories || [];
-}
-
 // ── Get All Memories (dashboard) ──────────────────────────────────────────────
 // Order: local file, then Hindsight (only when configured), then the labelled
 // sample set (only in DEMO_MODE). Never reports success after a failure: the
@@ -344,7 +337,6 @@ function parseMemoryContent(content) {
 
 module.exports = {
   storeMemory,
-  recallMemories,
   reflectOnPR,
   getAllMemories,
   loadMemoriesFromFile,

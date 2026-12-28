@@ -1,10 +1,12 @@
 // Shadow Architect - entry point
-// Starts the HTTP server and prints an honest startup report.
+// Starts the HTTP server, prints an honest startup report, shuts down cleanly.
 
 const { config } = require('./config');
 const { createApp } = require('./app');
 const hindsightClient = require('./hindsightClient');
 const { describeStartup } = require('./status');
+
+const SHUTDOWN_GRACE_MS = 8000;
 
 async function start() {
   const app = createApp();
@@ -27,6 +29,24 @@ async function start() {
     console.error(`[SERVER] Could not start on port ${config.port}: ${err.message}`);
     process.exit(1);
   });
+
+  // Stop accepting requests, let in-flight PR reviews finish (bounded), then exit.
+  let closing = false;
+  async function shutdown(signal) {
+    if (closing) return;
+    closing = true;
+    console.log(`[SERVER] ${signal} received, shutting down`);
+    const timer = setTimeout(() => {
+      console.warn('[SERVER] Grace period over, exiting with reviews still running');
+      process.exit(1);
+    }, SHUTDOWN_GRACE_MS);
+    timer.unref();
+    server.close();
+    await app.locals.queue.idle();
+    process.exit(0);
+  }
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 
   return server;
 }
