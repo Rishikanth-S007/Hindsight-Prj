@@ -234,3 +234,39 @@ test('the status page explains reflect limits when connected and when off', asyn
   assert.match(off.d.getElementById('view').textContent, /Needs a Hindsight connection/);
   off.close();
 });
+
+test('each review says whether a model wrote its summary, and why not', async () => {
+  const reviews = sample('reviews');
+  reviews[0].summary = { status: 'ok', model: 'openai/gpt-oss-120b' };
+  reviews[1].summary = { status: 'failed', reason: 'cooling-down' };
+  reviews[2].summary = { status: 'failed', reason: 'HTTP 429' };
+  reviews[3].summary = { status: 'skipped', reason: 'not-configured' };
+  const routes = previewRoutes();
+  routes['sample/reviews.json'] = { body: reviews };
+  const tagText = async (i) => {
+    const o = await open({ search: '?preview=1', hash: '#/reviews/' + encodeURIComponent(reviews[i].id), routes });
+    const t = o.d.querySelector('.tags, .meta')?.textContent || o.d.getElementById('view').textContent;
+    o.close();
+    return t;
+  };
+  assert.match(await tagText(0), /Summary by openai\/gpt-oss-120b/);
+  assert.match(await tagText(1), /No summary: summary service cooling down/);
+  assert.match(await tagText(2), /No summary: HTTP 429/);
+  assert.match(await tagText(3), /No summary: Groq not set/);
+});
+
+test('the status page shows Groq usage, cool-down and failure states in plain words', async () => {
+  const withGroq = (groq) => ({ 'sample/status.json': { body: { ...sample('status'), groq } }, 'sample/reviews.json': { body: sample('reviews') }, 'sample/memories.json': { body: sample('memories') } });
+  const text = async (groq) => {
+    const o = await open({ search: '?preview=1', hash: '#/status', routes: withGroq(groq) });
+    const t = o.d.getElementById('view').textContent;
+    o.close();
+    return t;
+  };
+  assert.match(await text({ configured: true, model: 'm', state: 'ready', dailyCap: 50, callsToday: 4 }), /Groq, model m, 4 of 50 requests used today/);
+  const cooling = await text({ configured: true, model: 'm', state: 'cooling_down', cooldownSeconds: 42, lastError: 'HTTP 429' });
+  assert.match(cooling, /Cooling down \(42 s\) after HTTP 429/);
+  assert.match(cooling, /matches are listed without a written summary/);
+  assert.match(await text({ configured: true, model: 'm', state: 'error', lastError: 'timeout' }), /Last call failed \(timeout\)/);
+  assert.match(await text({ configured: false }), /Set GROQ_API_KEY/);
+});

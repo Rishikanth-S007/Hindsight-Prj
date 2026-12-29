@@ -79,7 +79,7 @@ async function processPR(payload, deps = {}) {
 
     // Secrets never reach the model or the comment.
     const safeFiles = files.map((f) => ({ ...f, patch: redactPatch(f.patch) }));
-    const warningText = await llmClient.generateWarning({
+    const { text: warningText, summary } = await llmClient.generateWarningDetailed({
       prTitle: pr.title,
       prAuthor: pr.author,
       changedFiles: safeFiles,
@@ -87,6 +87,7 @@ async function processPR(payload, deps = {}) {
       memoryCount: memories.length,
     });
 
+    record.summary = summary;
     const commentText = appendReflection(warningText, record.reflection);
 
     try {

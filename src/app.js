@@ -109,7 +109,7 @@ function createApp(deps = {}) {
 
   // Booleans and non-secret values only.
   app.get('/api/status', (req, res) => {
-    res.json(buildStatus(cfg, hindsightClient.getStatus(), new Date(), getReflectStatus()));
+    res.json(buildStatus(cfg, hindsightClient.getStatus(), new Date(), getReflectStatus(), require('./llmClient').getStatus()));
   });
 
   app.get('/api/memories', async (req, res) => {

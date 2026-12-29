@@ -145,6 +145,7 @@ function buildReviewRecord({ pr, files, memories = [], analysis, source = 'githu
     memoriesChecked: analysis.stats.memoriesChecked,
     commentPosted: false,
     reflection: null, // set by the agent for real pull requests; null for fixtures
+    summary: null, // { status: 'ok' | 'skipped' | 'failed', reason?, model? }, set by the agent; null for fixtures
     memories: analysis.matches.map((m) => ({
       id: m.memory.id || m.memory.title,
       title: m.memory.title,

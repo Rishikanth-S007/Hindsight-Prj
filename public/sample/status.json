@@ -23,7 +23,12 @@
   },
   "groq": {
     "configured": false,
-    "model": "openai/gpt-oss-120b"
+    "model": "openai/gpt-oss-120b",
+    "dailyCap": 50,
+    "state": "disabled",
+    "lastError": null,
+    "cooldownSeconds": 0,
+    "callsToday": 0
   },
   "github": {
     "tokenConfigured": false,

@@ -84,6 +84,16 @@ function buildConfig(env = process.env, { envFileFound = true } = {}) {
       apiKey: clean(env.GROQ_API_KEY),
       model: clean(env.GROQ_MODEL) || 'openai/gpt-oss-120b',
       configured: Boolean(clean(env.GROQ_API_KEY)),
+      baseUrl: clean(env.GROQ_BASE_URL) || null, // SDK default is https://api.groq.com
+      timeoutMs: intIn(env.GROQ_TIMEOUT_MS, 1000, 60000, 20000),
+      retries: 2,
+      retryBaseMs: intIn(env.GROQ_RETRY_BASE_MS, 1, 10000, 1000),
+      maxWaitMs: intIn(env.GROQ_MAX_WAIT_MS, 0, 60000, 15000), // longest Retry-After we will sit through
+      // Free-tier limits are small (8K tokens/minute at last check), so the prompt is budgeted.
+      maxInputTokens: intIn(env.GROQ_MAX_INPUT_TOKENS, 500, 20000, 3000),
+      maxOutputTokens: intIn(env.GROQ_MAX_OUTPUT_TOKENS, 100, 4000, 800),
+      dailyCap: intIn(env.GROQ_DAILY_CAP, 0, 10000, 50), // HTTP requests per UTC day; 0 turns Groq off
+      reasoningEffort: ['low', 'medium', 'high'].includes(clean(env.GROQ_REASONING_EFFORT)) ? clean(env.GROQ_REASONING_EFFORT) : 'low',
     },
     github: {
       token: clean(env.GITHUB_TOKEN),
@@ -128,7 +138,7 @@ function publicSummary(cfg) {
   return {
     demoMode: cfg.demoMode,
     envFileFound: cfg.envFileFound,
-    groq: { configured: cfg.groq.configured, model: cfg.groq.model },
+    groq: { configured: cfg.groq.configured, model: cfg.groq.model, dailyCap: cfg.groq.dailyCap },
     github: {
       tokenConfigured: cfg.github.tokenConfigured,
       webhookConfigured: cfg.github.webhookConfigured,

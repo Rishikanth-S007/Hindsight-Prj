@@ -9,7 +9,7 @@ function hindsightMode(cfg, st) {
   return st.hindsight.state === 'connected' ? 'connected' : st.hindsight.state; // configured | error
 }
 
-function buildStatus(cfg, st, now = new Date(), reflect = null) {
+function buildStatus(cfg, st, now = new Date(), reflect = null, groq = null) {
   const pub = publicSummary(cfg);
   return {
     app: 'shadow-architect',
@@ -29,13 +29,18 @@ function buildStatus(cfg, st, now = new Date(), reflect = null) {
       sampleData: st.memories.sample,
       skipped: st.memories.skipped || 0,
     },
-    groq: pub.groq,
+    groq: {
+      ...pub.groq,
+      ...(groq
+        ? { state: groq.state, lastError: groq.lastError, cooldownSeconds: groq.cooldownSeconds, callsToday: groq.callsToday }
+        : { state: cfg.groq.configured ? 'ready' : 'disabled', lastError: null, cooldownSeconds: 0, callsToday: 0 }),
+    },
     github: pub.github,
     warnings: pub.warnings,
   };
 }
 
-function describeStartup(cfg, st, reflect = null) {
+function describeStartup(cfg, st, reflect = null, groq = null) {
   const lines = [];
   const warn = (t) => lines.push(`[STARTUP] ! ${t}`);
   const info = (t) => lines.push(`[STARTUP] ${t}`);
@@ -73,7 +78,7 @@ function describeStartup(cfg, st, reflect = null) {
 
   info(
     cfg.groq.configured
-      ? `Groq: configured (model ${cfg.groq.model})`
+      ? `Groq: configured (model ${cfg.groq.model}, max ${cfg.groq.dailyCap} requests/day, prompt budget ${cfg.groq.maxInputTokens} tokens${groq && groq.state === 'cooling_down' ? `, cooling down ${groq.cooldownSeconds}s after ${groq.lastError}` : ''})`
       : 'Groq: GROQ_API_KEY not set. PR comments will list matches without an LLM summary.'
   );
   info(

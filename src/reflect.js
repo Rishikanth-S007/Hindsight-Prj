@@ -13,6 +13,7 @@
 
 const { config } = require('./config');
 const hindsightClient = require('./hindsightClient');
+const { defang } = require('./textSafety');
 
 const STRONG_SEVERITY = new Set(['warning', 'critical']);
 
@@ -106,11 +107,6 @@ async function maybeReflect({ pr, analysis, key, deps = {} }) {
   const at = new Date().toISOString();
   if (!res.ok) return { status: 'failed', reason: res.reason, at };
   return { status: 'ok', text: res.text, basedOn: res.basedOn, usage: res.usage, budget: cfg.reflect.budget, at };
-}
-
-// GitHub notifies anyone @mentioned, so generated text must not contain live mentions.
-function defang(text) {
-  return String(text).replace(/@(?=[A-Za-z0-9_-])/g, '@\u200b');
 }
 
 function reflectionSection(reflection) {

@@ -240,6 +240,8 @@
     var tags = [];
     tags.push(el('span', { class: 'tag', text: 'Reviewed ' + formatDate(r.timestamp) }));
     tags.push(el('span', { class: 'tag', text: plural(r.filesScanned || (r.files || []).length, 'file') + ' changed' }));
+    var sumTag = summaryTag(r.summary);
+    if (sumTag) tags.push(sumTag);
     tags.push(el('span', { class: 'tag', text: plural(r.memories.length, 'memory', 'memories') + ', ' + plural(r.directives.length, 'rule') }));
     if (r.commentPosted === true) tags.push(el('span', { class: 'tag', text: 'Comment posted to GitHub' }));
     if (r.commentPosted === null) tags.push(el('span', { class: 'tag', text: 'Sample: nothing was posted' }));
@@ -277,6 +279,23 @@
 
   function lineKey(line) {
     return line.type === 'del' ? 'old:' + line.oldNo : 'new:' + line.newNo;
+  }
+
+  var SUMMARY_WHY = {
+    'cooling-down': 'summary service cooling down',
+    'daily-cap': 'daily summary limit reached',
+    disabled: 'summaries off',
+    empty: 'model returned nothing usable',
+    'unsafe-claim': 'model summary rejected',
+  };
+
+  // Says whether the model wrote a summary, so a missing one is never a mystery.
+  function summaryTag(x) {
+    if (!x) return null;
+    if (x.status === 'ok') return el('span', { class: 'tag', text: 'Summary by ' + x.model });
+    if (x.status === 'failed') return el('span', { class: 'tag', text: 'No summary: ' + (SUMMARY_WHY[x.reason] || x.reason) });
+    if (x.reason === 'not-configured') return el('span', { class: 'tag', text: 'No summary: Groq not set' });
+    return null;
   }
 
   var REFLECT_SKIP = {
@@ -501,7 +520,13 @@
     rows.push(statusRow('Memories', plural(mem.count || 0, 'memory', 'memories') + ' from ' + (mem.source || 'nowhere'),
       mem.sampleData ? 'All of them are fictional sample data.' : (mem.count ? '' : 'Run npm run seed, or set DEMO_MODE=1.')));
     var g = s.groq || {};
-    rows.push(statusRow('Summaries', g.configured ? 'Groq, model ' + g.model : 'Not set', g.configured ? '' : 'Set GROQ_API_KEY. Without it, pull request comments list the matches without a written summary.'));
+    var gState = !g.configured ? 'Not set'
+      : g.state === 'cooling_down' ? 'Cooling down (' + g.cooldownSeconds + ' s) after ' + g.lastError
+      : g.state === 'error' ? 'Last call failed (' + g.lastError + ')'
+      : 'Groq, model ' + g.model + (g.dailyCap ? ', ' + g.callsToday + ' of ' + g.dailyCap + ' requests used today' : '');
+    rows.push(statusRow('Summaries', gState, !g.configured
+      ? 'Set GROQ_API_KEY. Without it, pull request comments list the matches without a written summary.'
+      : g.state === 'cooling_down' || g.state === 'error' ? 'Comments are still posted: the matches are listed without a written summary until it recovers.' : ''));
     var gh = s.github || {};
     rows.push(statusRow('GitHub webhook', gh.webhookConfigured ? 'Secret configured' : 'Not configured', gh.webhookConfigured ? '' : 'Set GITHUB_WEBHOOK_SECRET. Until then the server rejects every webhook.'));
     rows.push(statusRow('GitHub comments', gh.tokenConfigured ? 'Token configured' : 'No token', gh.tokenConfigured ? '' : 'Set GITHUB_TOKEN so reviews can be posted.'));

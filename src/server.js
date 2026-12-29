@@ -23,7 +23,7 @@ async function start() {
     } catch (err) {
       console.warn('[STARTUP] ! Memory load threw:', err.message);
     }
-    describeStartup(config, hindsightClient.getStatus(), getReflectStatus()).forEach((l) => console.log(l));
+    describeStartup(config, hindsightClient.getStatus(), getReflectStatus(), require('./llmClient').getStatus()).forEach((l) => console.log(l));
   });
 
   server.on('error', (err) => {

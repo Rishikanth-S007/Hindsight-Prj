@@ -15,6 +15,7 @@
     "memoriesChecked": 12,
     "commentPosted": null,
     "reflection": null,
+    "summary": null,
     "memories": [
       {
         "id": "sample_01",
@@ -233,6 +234,7 @@
     "memoriesChecked": 12,
     "commentPosted": null,
     "reflection": null,
+    "summary": null,
     "memories": [
       {
         "id": "sample_02",
@@ -439,6 +441,7 @@
     "memoriesChecked": 12,
     "commentPosted": null,
     "reflection": null,
+    "summary": null,
     "memories": [
       {
         "id": "sample_08",
@@ -611,6 +614,7 @@
     "memoriesChecked": 12,
     "commentPosted": null,
     "reflection": null,
+    "summary": null,
     "memories": [],
     "directives": [],
     "annotations": [],
