@@ -168,7 +168,7 @@
     view.textContent = '';
     markNav(h.route === 'memory' || h.route === 'status' || h.route === 'candidates' ? h.route : 'reviews');
     if (h.route === 'candidates') view.appendChild(renderCandidates());
-    else if (h.route === 'memory') view.appendChild(renderMemoryBank());
+    else if (h.route === 'memory') view.appendChild(renderMemoryBank(h.arg === 'map' ? 'map' : 'list'));
     else if (h.route === 'status') view.appendChild(renderStatus());
     else view.appendChild(renderReviews(h.arg));
     layoutNotes();
@@ -455,7 +455,7 @@
     return hay.indexOf(q) !== -1;
   }
 
-  function renderMemoryBank() {
+  function renderMemoryBank(viewMode) {
     var root = el('div', { class: 'bank' });
     var sample = state.status && state.status.memories && state.status.memories.sampleData;
     root.appendChild(el('h1', { text: 'Memory bank' }));
@@ -471,7 +471,9 @@
     }
 
     var list = el('ul', { class: 'memories' });
+    var tree = el('div', { class: 'tree' });
     var count = el('p', { class: 'dim', role: 'status' });
+    var asMap = viewMode === 'map';
     var input = el('input', { type: 'search', id: 'filter', placeholder: 'Filter by title, file or text', 'aria-label': 'Filter memories' });
 
     function draw() {
@@ -480,15 +482,86 @@
         .filter(function (m) { return matches(m, q); })
         .sort(function (a, b) { return String(b.date || '').localeCompare(String(a.date || '')); });
       list.textContent = '';
-      shown.forEach(function (m) { list.appendChild(renderMemory(m)); });
+      tree.textContent = '';
+      if (asMap) tree.appendChild(renderFolderMap(shown));
+      else shown.forEach(function (m) { list.appendChild(renderMemory(m)); });
       count.textContent = 'Showing ' + shown.length + ' of ' + state.memories.length;
-      if (shown.length === 0) list.appendChild(el('li', { class: 'dim', text: 'No memory matches that filter.' }));
+      if (shown.length === 0) (asMap ? tree : list).appendChild(el(asMap ? 'p' : 'li', { class: 'dim', text: 'No memory matches that filter.' }));
     }
     input.addEventListener('input', draw);
+    root.appendChild(el('div', { class: 'seg', role: 'group', 'aria-label': 'View' },
+      el('a', { href: '#/memory', text: 'List', 'aria-current': asMap ? null : 'true' }),
+      el('a', { href: '#/memory/map', text: 'Folder map', 'aria-current': asMap ? 'true' : null })
+    ));
     root.appendChild(el('div', { class: 'filter' }, el('label', { for: 'filter', text: 'Filter' }), input, count));
-    root.appendChild(list);
+    root.appendChild(asMap ? tree : list);
     draw();
     return root;
+  }
+
+  // Folder map: the repository's directories, each with the memories that touch something inside it.
+  // A memory that names several files appears under each. Memories that name only functions are
+  // listed separately, because there is no honest place for them in the tree.
+  function buildTree(memories) {
+    // Null-prototype maps: a path segment such as __proto__ or constructor is just a name.
+    function newNode(name) { return { name: name, dirs: Object.create(null), files: Object.create(null), memories: [] }; }
+    var root = newNode('');
+    var loose = [];
+    function note(node, m) { if (node.memories.indexOf(m) === -1) node.memories.push(m); }
+    memories.forEach(function (m) {
+      var paths = (m.files || []).filter(function (f) { return typeof f === 'string' && f; });
+      if (!paths.length) { loose.push(m); return; }
+      paths.forEach(function (p) {
+        var parts = p.replace(/^\.?\//, '').split('/').filter(Boolean);
+        var node = root;
+        note(node, m);
+        parts.forEach(function (part, i) {
+          var last = i === parts.length - 1;
+          var bucket = last ? node.files : node.dirs;
+          if (!(part in bucket)) bucket[part] = newNode(part);
+          node = bucket[part];
+          note(node, m);
+        });
+      });
+    });
+    return { root: root, loose: loose };
+  }
+
+  var SEV_ORDER = ['critical', 'warning', 'info'];
+  function worstSeverity(memories) {
+    var best = 'info';
+    memories.forEach(function (m) { if (SEV_ORDER.indexOf(m.severity) !== -1 && SEV_ORDER.indexOf(m.severity) < SEV_ORDER.indexOf(best)) best = m.severity; });
+    return best;
+  }
+
+  function renderTreeNode(node, isFile, depth) {
+    var summary = el('summary', null,
+      severityMark(worstSeverity(node.memories)),
+      el('span', { class: isFile ? 'fname' : 'dname', text: node.name + (isFile ? '' : '/') }),
+      el('span', { class: 'm-meta', text: plural(node.memories.length, 'memory', 'memories') })
+    );
+    var body = el('div', { class: 'tree-body' });
+    if (isFile) {
+      body.appendChild(el('ul', { class: 'memories' }, node.memories.map(renderMemory)));
+    } else {
+      Object.keys(node.dirs).sort().forEach(function (k) { body.appendChild(renderTreeNode(node.dirs[k], false, depth + 1)); });
+      Object.keys(node.files).sort().forEach(function (k) { body.appendChild(renderTreeNode(node.files[k], true, depth + 1)); });
+    }
+    return el('details', { class: 'tnode', open: depth < 2 && !isFile ? true : null }, summary, body);
+  }
+
+  function renderFolderMap(memories) {
+    var wrap = el('div', { class: 'foldermap' });
+    if (!memories.length) return wrap;
+    var t = buildTree(memories);
+    wrap.appendChild(el('p', { class: 'dim', text: 'Folders and files named by the memories. A memory that names several files shows under each of them.' }));
+    Object.keys(t.root.dirs).sort().forEach(function (k) { wrap.appendChild(renderTreeNode(t.root.dirs[k], false, 0)); });
+    Object.keys(t.root.files).sort().forEach(function (k) { wrap.appendChild(renderTreeNode(t.root.files[k], true, 0)); });
+    if (t.loose.length) {
+      wrap.appendChild(el('h2', { text: 'Not tied to a file' }));
+      wrap.appendChild(el('ul', { class: 'memories' }, t.loose.map(renderMemory)));
+    }
+    return wrap;
   }
 
   function renderMemory(m) {

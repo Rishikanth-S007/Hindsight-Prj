@@ -402,3 +402,74 @@ test('nav: the active tab keeps its fill on hover (hover is lighter than active)
   assert.match(css, /nav a\[aria-current='page'\]:hover/);
   assert.match(css, /nav a:hover \{ background: #F3F5F4/);
 });
+
+// ── Memory bank: list / folder map ────────────────────────────────────────────
+const mem = (o) => ({ id: o.title, type: 'incident', severity: 'warning', date: '2026-01-01', description: 'd', resolution: 'r', sample: false, files: [], functions: [], ...o });
+
+test('memory bank: the list view is the default and has a List / Folder map switch', async () => {
+  const { d, close } = await open({ search: '?preview=1', hash: '#/memory', routes: previewRoutes() });
+  const view = d.getElementById('view');
+  assert.ok(view.querySelector('ul.memories'));
+  assert.equal(view.querySelector('.foldermap'), null);
+  const links = [...view.querySelectorAll('.seg a')];
+  assert.deepEqual(links.map((a) => a.textContent), ['List', 'Folder map']);
+  assert.equal(links[0].getAttribute('aria-current'), 'true');
+  assert.equal(links[1].getAttribute('href'), '#/memory/map');
+  close();
+});
+
+test('folder map: directories nest, counts are distinct memories, a memory shows under each file it names', async () => {
+  const memories = [
+    mem({ title: 'A', severity: 'critical', files: ['src/auth/session.js', 'src/auth/token.js'] }),
+    mem({ title: 'B', severity: 'info', files: ['src/auth/session.js'] }),
+    mem({ title: 'C', files: ['db/migrate.sql'] }),
+    mem({ title: 'D', files: [], functions: ['retry'] }),
+  ];
+  const routes = { ...previewRoutes(), 'sample/memories.json': { body: memories } };
+  const { d, close } = await open({ search: '?preview=1', hash: '#/memory/map', routes });
+  const view = d.getElementById('view');
+  assert.ok(view.querySelector('.foldermap'));
+  const dirs = [...view.querySelectorAll('.tnode > summary .dname')].map((n) => n.textContent);
+  assert.deepEqual(dirs, ['db/', 'src/', 'auth/']);
+  const own = (n, sel) => n.querySelector(':scope > summary ' + sel);
+  const auth = [...view.querySelectorAll('.tnode')].find((n) => own(n, '.dname') && own(n, '.dname').textContent === 'auth/');
+  assert.match(auth.querySelector('summary').textContent, /2 memories/, 'A counted once even though it names two files');
+  assert.equal(auth.querySelector('summary [aria-label]').getAttribute('aria-label'), 'Critical', 'a folder shows its worst severity');
+  const session = [...view.querySelectorAll('.tnode')].find((n) => own(n, '.fname') && own(n, '.fname').textContent === 'session.js');
+  assert.equal(session.querySelectorAll('.m-title').length, 2);
+  const token = [...view.querySelectorAll('.tnode')].find((n) => own(n, '.fname') && own(n, '.fname').textContent === 'token.js');
+  assert.match(token.textContent, /A/);
+  assert.match(view.querySelector('h2').textContent, /Not tied to a file/);
+  assert.match(view.querySelector('h2 + ul').textContent, /D/);
+  close();
+});
+
+test('folder map: the filter applies, and server text stays text', async () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const memories = [mem({ title: evil, files: ['src/' + evil + '/x.js'] }), mem({ title: 'Other', files: ['lib/y.js'] })];
+  const routes = { ...previewRoutes(), 'sample/memories.json': { body: memories } };
+  const { w, d, close } = await open({ search: '?preview=1', hash: '#/memory/map', routes });
+  const view = d.getElementById('view');
+  assert.equal(view.querySelector('img'), null);
+  const input = d.getElementById('filter');
+  input.value = 'other'; input.dispatchEvent(new w.Event('input'));
+  assert.deepEqual([...view.querySelectorAll('.tnode > summary .dname')].map((n) => n.textContent), ['lib/']);
+  assert.match(view.querySelector('[role=status]').textContent, /Showing 1 of 2/);
+  input.value = 'zzz'; input.dispatchEvent(new w.Event('input'));
+  assert.match(view.textContent, /No memory matches that filter/);
+  close();
+});
+
+test('folder map: odd paths (leading ./, repeated slashes, a file named like an object key) do not break it', async () => {
+  const memories = [mem({ title: 'P', files: ['./src//a.js', 'constructor', '__proto__/x.js', 'toString/y'] })];
+  const routes = { ...previewRoutes(), 'sample/memories.json': { body: memories } };
+  const { d, close } = await open({ search: '?preview=1', hash: '#/memory/map', routes });
+  const names = [...d.getElementById('view').querySelectorAll('summary .dname, summary .fname')].map((n) => n.textContent);
+  for (const n of ['src/', 'a.js', 'constructor', '__proto__/', 'toString/']) assert.ok(names.includes(n), n + ' in ' + names.join(','));
+  close();
+});
+
+test('mobile nav: brand on its own line, links in one scrollable row', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'styles.css'), 'utf8');
+  assert.match(css, /\.links \{ display: flex; gap: 2px; overflow-x: auto/);
+});
