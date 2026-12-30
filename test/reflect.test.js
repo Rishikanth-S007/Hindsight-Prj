@@ -198,7 +198,7 @@ test('strong match: one reflect call, recorded on the review and appended to the
   assert.equal(review.reflection.status, 'ok');
   assert.deepEqual(review.reflection.basedOn, ['JWT incident']);
   assert.equal(review.severity, 'critical', 'reflection never changes severity');
-  const posted = f.gh.posts().find((c) => c.path.endsWith('/reviews')).body.body;
+  const posted = f.gh.posts().find((c) => c.path.endsWith('/comments')).body.body;
   assert.match(posted, /\*\*Hindsight reflection\*\*/);
   assert.match(posted, /Expiry removal caused/);
   assert.match(posted, /Related history/, 'the deterministic section is still there');
@@ -232,7 +232,7 @@ test('when Hindsight fails, the review and comment still go out and the record s
   assert.equal(f.reviews[0].status, 'ok');
   assert.equal(f.reviews[0].commentPosted, true);
   assert.deepEqual({ status: f.reviews[0].reflection.status, reason: f.reviews[0].reflection.reason }, { status: 'failed', reason: 'HTTP 500' });
-  const posted = f.gh.posts().find((c) => c.path.endsWith('/reviews')).body.body;
+  const posted = f.gh.posts().find((c) => c.path.endsWith('/comments')).body.body;
   assert.doesNotMatch(posted, /Hindsight reflection/);
   assert.match(posted, /Related history/);
 });

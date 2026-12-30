@@ -1,0 +1,73 @@
+[
+  {
+    "id": "acme__api__219",
+    "status": "pending",
+    "sample": true,
+    "signal": "hotfix",
+    "reasons": [
+      "It has the label \"hotfix\".",
+      "The title starts with \"hotfix\".",
+      "The branch name starts with \"hotfix\"."
+    ],
+    "repo": "acme/api",
+    "prNumber": 219,
+    "prTitle": "hotfix: capture a payment only once when the gateway times out",
+    "prAuthor": "meera-s",
+    "prUrl": null,
+    "mergedAt": "2026-12-24T16:10:00Z",
+    "createdAt": "2026-12-24T16:10:00.000Z",
+    "decidedAt": null,
+    "decision": null,
+    "memoryId": null,
+    "note": null,
+    "draft": {
+      "title": "Hotfix: capture a payment only once when the gateway times out",
+      "type": "hotfix",
+      "severity": "warning",
+      "files": [
+        "src/payments/capture.js",
+        "src/payments/retry.js"
+      ],
+      "functions": [],
+      "description": "PR #219 \"hotfix: capture a payment only once when the gateway times out\" was merged as a hotfix. Customers were charged twice when the payment gateway timed out and the retry captured again. The capture call now carries an idempotency key, and a timeout is checked against the gateway before retrying.",
+      "resolution": "",
+      "saferPath": "",
+      "date": "2026-12-24"
+    }
+  },
+  {
+    "id": "acme__api__218",
+    "status": "pending",
+    "sample": true,
+    "signal": "revert",
+    "reasons": [
+      "The title starts with \"Revert\".",
+      "The branch name starts with \"revert\"."
+    ],
+    "repo": "acme/api",
+    "prNumber": 218,
+    "prTitle": "Revert \"Cache user sessions in memory\"",
+    "prAuthor": "priya-n",
+    "prUrl": null,
+    "mergedAt": "2026-12-23T08:40:00Z",
+    "createdAt": "2026-12-23T08:40:00.000Z",
+    "decidedAt": null,
+    "decision": null,
+    "memoryId": null,
+    "note": null,
+    "draft": {
+      "title": "Reverted: Cache user sessions in memory",
+      "type": "incident",
+      "severity": "warning",
+      "files": [
+        "src/services/sessionCache.js",
+        "src/auth/session.js"
+      ],
+      "functions": [],
+      "description": "PR #218 \"Revert \"Cache user sessions in memory\"\" was merged as a revert. It reverts #201. The in-memory session cache doubled memory use on the auth service within a day and pods were restarting. Rolling back until sessions move to Redis.",
+      "resolution": "",
+      "saferPath": "",
+      "date": "2026-12-23"
+    }
+  }
+]

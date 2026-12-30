@@ -88,10 +88,19 @@ async function fakeHindsight(handler) {
   };
 }
 
-// A fake GitHub REST API: paginated PR files plus review / issue comment endpoints.
-// Records every request (with its JSON body) in `calls`.
-async function fakeGithub({ filesByPr = {}, filesStatus = 200, reviewStatus = 200, issueStatus = 200 } = {}) {
+// A fake GitHub REST API: paginated PR files plus stateful issue comments (list, create, edit)
+// and GET /user. Records every request (with its JSON body) in `calls`.
+//   issueStatus   status for POST comment (200/201 = success)
+//   patchStatus   status for PATCH comment
+//   listStatus    status for GET comments
+//   userStatus    status for GET /user
+//   botType       `user.type` of comments we create ('Bot' by default)
+//   login         login returned by GET /user and used for created comments
+async function fakeGithub({ filesByPr = {}, filesStatus = 200, issueStatus = 201, patchStatus = 200, listStatus = 200, userStatus = 200, botType = 'Bot', login = 'shadow-architect[bot]', seedComments = {} } = {}) {
   const calls = [];
+  const comments = {}; // pr number -> [{id, body, user:{login,type}}]
+  for (const [pr, list] of Object.entries(seedComments)) comments[pr] = list.map((c) => ({ ...c }));
+  let nextId = 100;
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
@@ -105,11 +114,7 @@ async function fakeGithub({ filesByPr = {}, filesStatus = 200, reviewStatus = 20
         res.writeHead(status, { 'content-type': 'application/json', ...headers });
         res.end(JSON.stringify(obj));
       };
-
-      let m = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/files$/);
-      if (m && req.method === 'GET') {
-        if (filesStatus !== 200) return send(filesStatus, { message: 'fake failure' });
-        const all = filesByPr[m[3]] || [];
+      const paginate = (all) => {
         const per = Number(url.searchParams.get('per_page') || 30);
         const page = Number(url.searchParams.get('page') || 1);
         const slice = all.slice((page - 1) * per, page * per);
@@ -119,15 +124,38 @@ async function fakeGithub({ filesByPr = {}, filesStatus = 200, reviewStatus = 20
           next.searchParams.set('page', String(page + 1));
           headers.link = `<${next.toString()}>; rel="next"`;
         }
+        return [slice, headers];
+      };
+
+      if (url.pathname === '/user' && req.method === 'GET') {
+        return userStatus === 200 ? send(200, { login, type: 'Bot' }) : send(userStatus, { message: 'fake failure' });
+      }
+      let m = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/files$/);
+      if (m && req.method === 'GET') {
+        if (filesStatus !== 200) return send(filesStatus, { message: 'fake failure' });
+        const [slice, headers] = paginate(filesByPr[m[3]] || []);
         return send(200, slice, headers);
       }
-      m = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/reviews$/);
-      if (m && req.method === 'POST') {
-        return reviewStatus === 200 ? send(200, { id: 1 }) : send(reviewStatus, { message: 'fake failure' });
-      }
       m = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)\/comments$/);
+      if (m && req.method === 'GET') {
+        if (listStatus !== 200) return send(listStatus, { message: 'fake failure' });
+        const [slice, headers] = paginate(comments[m[3]] || []);
+        return send(200, slice, headers);
+      }
       if (m && req.method === 'POST') {
-        return issueStatus === 201 || issueStatus === 200 ? send(201, { id: 2 }) : send(issueStatus, { message: 'fake failure' });
+        if (issueStatus !== 200 && issueStatus !== 201) return send(issueStatus, { message: 'fake failure' });
+        const c = { id: nextId++, body: body && body.body, user: { login, type: botType } };
+        (comments[m[3]] = comments[m[3]] || []).push(c);
+        return send(201, c);
+      }
+      m = url.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/issues\/comments\/(\d+)$/);
+      if (m && req.method === 'PATCH') {
+        if (patchStatus !== 200) return send(patchStatus, { message: 'fake failure' });
+        for (const list of Object.values(comments)) {
+          const c = list.find((x) => String(x.id) === m[3]);
+          if (c) { c.body = body && body.body; return send(200, c); }
+        }
+        return send(404, { message: 'not found' });
       }
       return send(404, { message: 'not found' });
     });
@@ -136,8 +164,10 @@ async function fakeGithub({ filesByPr = {}, filesStatus = 200, reviewStatus = 20
   return {
     url: `http://127.0.0.1:${server.address().port}`,
     calls,
+    comments,
     posts: () => calls.filter((c) => c.method === 'POST'),
-    close: () => new Promise((r) => server.close(r)),
+    patches: () => calls.filter((c) => c.method === 'PATCH'),
+    close: () => { server.closeAllConnections?.(); return new Promise((r) => server.close(r)); },
   };
 }
 

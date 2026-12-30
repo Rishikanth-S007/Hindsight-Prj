@@ -38,6 +38,39 @@ function parsePullRequest(payload) {
   return { owner, repo, number, headSha, author, title: typeof pr.title === 'string' ? pr.title : '' };
 }
 
+// A pull request that was closed by merging. Used to learn from reverts, hotfixes and incident
+// fixes. Returns null for anything else, including a malformed payload. The title, body, branch
+// and labels are attacker-controlled text: they are clipped here and sanitised before use.
+function parseMergedPullRequest(payload) {
+  if (!payload || payload.action !== 'closed') return null;
+  const pr = payload.pull_request;
+  if (!pr || pr.merged !== true) return null;
+  const repository = payload.repository;
+  const number = pr.number;
+  const owner = repository && repository.owner && repository.owner.login;
+  const repo = repository && repository.name;
+  const author = pr.user && pr.user.login;
+  if (!Number.isInteger(number) || number < 1) return null;
+  if (typeof owner !== 'string' || !NAME_RE.test(owner)) return null;
+  if (typeof repo !== 'string' || !NAME_RE.test(repo)) return null;
+  if (typeof author !== 'string' || !author) return null;
+
+  const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const url = typeof pr.html_url === 'string' && /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/pull\/\d+$/.test(pr.html_url) ? pr.html_url : null;
+  return {
+    owner,
+    repo,
+    number,
+    author,
+    title: str(pr.title, 300),
+    body: str(pr.body, 4000),
+    headRef: str(pr.head && pr.head.ref, 200),
+    labels: Array.isArray(pr.labels) ? pr.labels.map((l) => str(l && l.name, 60)).filter(Boolean).slice(0, 30) : [],
+    mergedAt: str(pr.merged_at, 40),
+    url,
+  };
+}
+
 // With GITHUB_OWNER and GITHUB_REPO both set, only that repository is reviewed.
 function isRepoAllowed(cfg, owner, repo) {
   const { owner: o, repo: r } = cfg.github;
@@ -75,4 +108,4 @@ function createDeliveryTracker({ ttlMs = 60 * 60 * 1000, max = 2000, now = Date.
   };
 }
 
-module.exports = { verifySignature, parsePullRequest, isRepoAllowed, createDeliveryTracker, HANDLED_ACTIONS };
+module.exports = { verifySignature, parsePullRequest, parseMergedPullRequest, isRepoAllowed, createDeliveryTracker, HANDLED_ACTIONS };

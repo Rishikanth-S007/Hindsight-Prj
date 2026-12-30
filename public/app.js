@@ -69,7 +69,9 @@
 
   // ------------------------------------------------------------------- data
 
-  var state = { mode: 'loading', notice: '', status: null, reviews: [], memories: [] };
+  var state = { mode: 'loading', notice: '', status: null, reviews: [], memories: [], candidates: [] };
+  // The admin token lives only in this variable: never in storage, the URL or the page source.
+  var adminToken = '';
 
   function getJSON(url) {
     return fetch(url, { headers: { Accept: 'application/json' } }).then(function (res) {
@@ -78,18 +80,23 @@
     });
   }
 
+  // The candidates list is an extra: if it cannot be read the rest of the dashboard still works.
+  function optionalList(url) {
+    return getJSON(url).then(function (v) { return Array.isArray(v) ? v : []; }, function () { return []; });
+  }
+
   function loadSample(notice) {
-    return Promise.all([getJSON('sample/status.json'), getJSON('sample/reviews.json'), getJSON('sample/memories.json')]).then(function (r) {
-      state = { mode: 'preview', notice: notice, status: r[0], reviews: r[1], memories: r[2] };
+    return Promise.all([getJSON('sample/status.json'), getJSON('sample/reviews.json'), getJSON('sample/memories.json'), optionalList('sample/candidates.json')]).then(function (r) {
+      state = { mode: 'preview', notice: notice, status: r[0], reviews: r[1], memories: r[2], candidates: r[3] };
     });
   }
 
   function load() {
     var preview = new URLSearchParams(window.location.search).get('preview') === '1';
     if (preview) return loadSample('Preview: showing bundled sample data. No server is connected.');
-    return Promise.all([getJSON('api/status'), getJSON('api/reviews'), getJSON('api/memories')])
+    return Promise.all([getJSON('api/status'), getJSON('api/reviews'), getJSON('api/memories'), optionalList('api/candidates')])
       .then(function (r) {
-        state = { mode: 'live', notice: '', status: r[0], reviews: r[1], memories: r[2] };
+        state = { mode: 'live', notice: '', status: r[0], reviews: r[1], memories: r[2], candidates: r[3] };
       })
       .catch(function () {
         return loadSample('Could not reach the server, so this is bundled sample data.');
@@ -133,6 +140,12 @@
       : 'Warns on pull requests that touch code with a painful history.';
     document.getElementById('count-reviews').textContent = String(state.reviews.length);
     document.getElementById('count-memory').textContent = String(state.memories.length);
+    var pending = pendingCandidates().length;
+    document.getElementById('count-candidates').textContent = pending ? String(pending) : '';
+  }
+
+  function pendingCandidates() {
+    return state.candidates.filter(function (c) { return c.status === 'pending'; });
   }
 
   function markNav(route) {
@@ -153,8 +166,9 @@
     var view = document.getElementById('view');
     var h = parseHash();
     view.textContent = '';
-    markNav(h.route === 'memory' || h.route === 'status' ? h.route : 'reviews');
-    if (h.route === 'memory') view.appendChild(renderMemoryBank());
+    markNav(h.route === 'memory' || h.route === 'status' || h.route === 'candidates' ? h.route : 'reviews');
+    if (h.route === 'candidates') view.appendChild(renderCandidates());
+    else if (h.route === 'memory') view.appendChild(renderMemoryBank());
     else if (h.route === 'status') view.appendChild(renderStatus());
     else view.appendChild(renderReviews(h.arg));
     layoutNotes();
@@ -490,6 +504,182 @@
     return el('li', null, el('details', null, summary, body));
   }
 
+  // ------------------------------------------------------------- candidates
+
+  var SIGNAL_LABEL = { incident: 'Incident fix', revert: 'Revert', hotfix: 'Hotfix' };
+  var ERROR_TEXT = {
+    401: 'That admin token was not accepted.',
+    429: 'Too many wrong tokens. Wait a few minutes and try again.',
+    503: 'This server has no ADMIN_TOKEN set, so approving and rejecting are turned off.',
+    404: 'This candidate no longer exists. The list has been refreshed.',
+    409: 'Someone already decided this candidate. The list has been refreshed.',
+  };
+
+  function lines(text) {
+    return String(text || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+  }
+
+  function postJSON(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + adminToken },
+      body: JSON.stringify(body),
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (json) {
+        if (!res.ok) { var e = new Error(json.error || 'Request failed'); e.status = res.status; e.errors = json.errors || []; throw e; }
+        return json;
+      });
+    });
+  }
+
+  function refreshAfterDecision() {
+    return Promise.all([getJSON('api/status'), getJSON('api/memories'), optionalList('api/candidates')]).then(function (r) {
+      state.status = r[0]; state.memories = r[1]; state.candidates = r[2];
+      renderStrip();
+      render();
+    });
+  }
+
+  function field(label, control, hint) {
+    return el('label', { class: 'f' }, el('span', { class: 'f-label', text: label }), control, hint ? el('span', { class: 'dim f-hint', text: hint }) : null);
+  }
+
+  function option(value, text, selected) {
+    return el('option', { value: value, text: text, selected: selected ? true : null });
+  }
+
+  function renderCandidate(c, locked, tokenInput) {
+    var d = c.draft || {};
+    var sample = c.sample || state.mode === 'preview';
+    var card = el('li', { class: 'cand' });
+    var errBox = el('p', { class: 'err', role: 'alert' });
+
+    card.appendChild(el('div', { class: 'cand-head' },
+      severityMark(d.severity),
+      el('span', { class: 'm-title', text: c.prTitle || d.title }),
+      el('span', { class: 'm-meta', text: [SIGNAL_LABEL[c.signal] || 'Candidate', c.repo + ' #' + c.prNumber, c.mergedAt ? 'merged ' + formatDate(c.mergedAt) : '', c.sample ? 'sample data' : ''].filter(Boolean).join(', ') })
+    ));
+    if (c.reasons && c.reasons.length) card.appendChild(el('p', { class: 'dim', text: 'Why it is here: ' + c.reasons.join(' ') }));
+    if (c.note) card.appendChild(el('p', { class: 'notice', text: c.note }));
+    if (c.prUrl && /^https:\/\//.test(c.prUrl)) card.appendChild(el('p', null, el('a', { href: c.prUrl, rel: 'noopener noreferrer', target: '_blank', text: 'Open the pull request on GitHub' })));
+
+    var title = el('input', { type: 'text', value: d.title || '', maxlength: '120' });
+    var type = el('select', null, Object.keys(TYPE_LABEL).map(function (k) { return option(k, TYPE_LABEL[k], k === d.type); }));
+    var severity = el('select', null, ['critical', 'warning', 'info'].map(function (k) { return option(k, SEVERITY[k].label, k === d.severity); }));
+    var files = el('textarea', { rows: '3', spellcheck: 'false' }); files.value = (d.files || []).join('\n');
+    var funcs = el('textarea', { rows: '2', spellcheck: 'false' }); funcs.value = (d.functions || []).join('\n');
+    var description = el('textarea', { rows: '4' }); description.value = d.description || '';
+    var resolution = el('textarea', { rows: '3', placeholder: 'What fixed it, in a sentence or two. Only you know this.' }); resolution.value = d.resolution || '';
+    var safer = el('textarea', { rows: '2' }); safer.value = d.saferPath || '';
+    var reason = el('input', { type: 'text', maxlength: '200', placeholder: 'Optional' });
+
+    var approve = el('button', { type: 'button', class: 'btn primary', text: 'Approve and save as memory' });
+    var reject = el('button', { type: 'button', class: 'btn', text: 'Reject' });
+    var fields = [title, type, severity, files, funcs, description, resolution, safer, reason];
+
+    function sync() {
+      var off = locked || sample;
+      fields.forEach(function (f) { f.disabled = !!(sample); });
+      approve.disabled = off || !adminToken || !resolution.value.trim();
+      reject.disabled = off || !adminToken;
+    }
+    [resolution].forEach(function (f) { f.addEventListener('input', sync); });
+    if (tokenInput) tokenInput.addEventListener('input', sync);
+    card.addEventListener('cand-sync', sync);
+
+    function show(err) {
+      var msg = ERROR_TEXT[err.status] || err.message || 'Something went wrong.';
+      errBox.textContent = msg;
+      if (err.errors && err.errors.length && err.status === 422) {
+        errBox.appendChild(el('ul', null, err.errors.map(function (e) { return el('li', { text: String(e) }); })));
+      }
+      if (err.status === 404 || err.status === 409) refreshAfterDecision().catch(function () {});
+    }
+    function busy(on) { approve.disabled = on || approve.disabled; reject.disabled = on || reject.disabled; if (!on) sync(); }
+
+    approve.addEventListener('click', function () {
+      errBox.textContent = '';
+      busy(true);
+      postJSON('api/candidates/' + encodeURIComponent(c.id) + '/approve', {
+        edits: { title: title.value, type: type.value, severity: severity.value, files: lines(files.value), functions: lines(funcs.value), description: description.value, resolution: resolution.value, saferPath: safer.value },
+      }).then(function () { return refreshAfterDecision(); }, function (err) { show(err); busy(false); });
+    });
+    reject.addEventListener('click', function () {
+      errBox.textContent = '';
+      busy(true);
+      postJSON('api/candidates/' + encodeURIComponent(c.id) + '/reject', { reason: reason.value }).then(function () { return refreshAfterDecision(); }, function (err) { show(err); busy(false); });
+    });
+
+    var form = el('div', { class: 'cand-form' },
+      field('Title', title),
+      el('div', { class: 'f-row' }, field('Type', type), field('Severity', severity)),
+      field('Files this affects', files, 'One path per line. Lockfiles and images were already left out.'),
+      field('Functions this affects', funcs, 'Optional. One name per line.'),
+      field('What happened', description),
+      field('Resolution (required)', resolution),
+      field('Safer path', safer, 'Optional. What to do instead.'),
+      field('Reason for rejecting', reason),
+      el('div', { class: 'actions' }, approve, reject),
+      errBox
+    );
+    card.appendChild(form);
+    sync();
+    return card;
+  }
+
+  function renderCandidates() {
+    var root = el('div', { class: 'cands' });
+    var preview = state.mode === 'preview';
+    var pending = pendingCandidates();
+    var decided = state.candidates.filter(function (c) { return c.status !== 'pending'; });
+
+    root.appendChild(el('h1', { text: 'Candidates' }));
+    root.appendChild(el('p', { class: 'lede', text: 'Merged pull requests that look like a revert, a hotfix or an incident fix. Nothing becomes a memory until you check it, write the resolution and approve it.' }));
+
+    if (preview) {
+      root.appendChild(el('p', { class: 'notice', text: 'Sample data: these two candidates are fictional and approving is turned off in preview.' }));
+    }
+
+    var tokenInput = el('input', { type: 'password', id: 'admin-token', autocomplete: 'off', spellcheck: 'false', 'aria-describedby': 'admin-hint' });
+    tokenInput.value = adminToken;
+    if (!preview) {
+      var enabled = state.status && state.status.admin && state.status.admin.tokenConfigured;
+      root.appendChild(el('div', { class: 'tokenbox' },
+        el('label', { for: 'admin-token', text: 'Admin token' }),
+        tokenInput,
+        el('p', { id: 'admin-hint', class: 'dim', text: enabled === false
+          ? 'This server has no ADMIN_TOKEN set, so approving and rejecting are turned off. Set it in .env and restart.'
+          : 'Needed to approve or reject. Kept in this tab only and never saved.' })
+      ));
+      tokenInput.addEventListener('input', function () {
+        adminToken = tokenInput.value;
+        root.querySelectorAll('.cand').forEach(function (c) { c.dispatchEvent(new Event('cand-sync')); });
+      });
+    }
+
+    var locked = !preview && state.status && state.status.admin && state.status.admin.tokenConfigured === false;
+    if (pending.length === 0) {
+      root.appendChild(el('p', { class: 'dim', text: 'No candidates are waiting. When a revert, hotfix or incident-fix pull request is merged on a watched repository, it shows up here.' }));
+    } else {
+      var list = el('ul', { class: 'cand-list' });
+      pending.forEach(function (c) { list.appendChild(renderCandidate(c, locked, preview ? null : tokenInput)); });
+      root.appendChild(list);
+    }
+
+    if (decided.length) {
+      root.appendChild(el('h2', { text: 'Decided' }));
+      root.appendChild(el('ul', { class: 'decided' }, decided.map(function (c) {
+        var d = c.draft || {};
+        return el('li', null,
+          el('strong', { text: c.status === 'approved' ? 'Approved' : 'Rejected' }),
+          ' ' + (d.title || c.prTitle) + ' ',
+          el('span', { class: 'dim', text: c.repo + ' #' + c.prNumber + (c.decision ? ', ' + c.decision : '') + (c.sample ? ', sample data' : '') })
+        );
+      })));
+    }
+    return root;
+  }
+
   // ----------------------------------------------------------------- status
 
   function statusRow(name, stateText, help) {
@@ -530,6 +720,10 @@
     var gh = s.github || {};
     rows.push(statusRow('GitHub webhook', gh.webhookConfigured ? 'Secret configured' : 'Not configured', gh.webhookConfigured ? '' : 'Set GITHUB_WEBHOOK_SECRET. Until then the server rejects every webhook.'));
     rows.push(statusRow('GitHub comments', gh.tokenConfigured ? 'Token configured' : 'No token', gh.tokenConfigured ? '' : 'Set GITHUB_TOKEN so reviews can be posted.'));
+    var adm = s.admin || {};
+    rows.push(statusRow('Admin token', adm.tokenConfigured ? 'Set' : 'Not set', adm.tokenConfigured ? 'Approving candidates and adding memories over the API are enabled.' : 'Set ADMIN_TOKEN (16 or more characters) to enable approving candidates and POST /api/memories.'));
+    var cq = s.candidates || {};
+    rows.push(statusRow('Candidates', (cq.pending || 0) + ' waiting, ' + (cq.approved || 0) + ' approved, ' + (cq.rejected || 0) + ' rejected', 'Merged reverts, hotfixes and incident fixes wait here for review.'));
     rows.push(statusRow('Repository', gh.repo ? gh.repo + ' only' : 'Any repository that signs with the secret', gh.repo ? '' : 'Set GITHUB_OWNER and GITHUB_REPO to restrict reviews to one repository.'));
     root.appendChild(el('dl', { class: 'status' }, rows));
 

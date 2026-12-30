@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
-const { buildReviews, previewStatus } = require('../scripts/build-fixtures');
+const { buildReviews, previewStatus, buildCandidates } = require('../scripts/build-fixtures');
 const { sampleMemories } = require('../src/sampleMemories');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -35,10 +35,12 @@ async function open({ search = '', hash = '', routes = {} } = {}) {
   return { w, d: w.document, calls, close: () => w.close() };
 }
 
+const TOKEN_FOR_TEST = 'tok-not-stored-1234567890';
 const previewRoutes = () => ({
   'sample/status.json': { body: sample('status') },
   'sample/reviews.json': { body: sample('reviews') },
   'sample/memories.json': { body: sample('memories') },
+  'sample/candidates.json': { body: sample('candidates') },
 });
 
 test('?preview=1 loads bundled samples, says so, and never calls the API', async () => {
@@ -182,8 +184,9 @@ test('app source never uses innerHTML or Google Fonts', () => {
 });
 
 test('bundled public/sample/*.json match freshly generated fixtures (preview is not stale)', () => {
-  const fresh = { reviews: buildReviews(sampleMemories), memories: sampleMemories, status: previewStatus(sampleMemories) };
-  for (const name of ['reviews', 'memories', 'status']) {
+  const candidates = buildCandidates();
+  const fresh = { reviews: buildReviews(sampleMemories), memories: sampleMemories, candidates, status: previewStatus(sampleMemories, candidates) };
+  for (const name of ['reviews', 'memories', 'candidates', 'status']) {
     assert.deepEqual(sample(name), JSON.parse(JSON.stringify(fresh[name])), name + '.json is stale: run npm run fixtures');
   }
 });
@@ -269,4 +272,133 @@ test('the status page shows Groq usage, cool-down and failure states in plain wo
   assert.match(cooling, /matches are listed without a written summary/);
   assert.match(await text({ configured: true, model: 'm', state: 'error', lastError: 'timeout' }), /Last call failed \(timeout\)/);
   assert.match(await text({ configured: false }), /Set GROQ_API_KEY/);
+});
+
+// ── Candidates tab ────────────────────────────────────────────────────────────
+const liveCandidate = () => ({
+  id: 'acme__api__300', status: 'pending', sample: false, signal: 'revert', reasons: ['The title starts with "Revert".'],
+  repo: 'acme/api', prNumber: 300, prTitle: 'Revert "Add cache"', prAuthor: 'dev', prUrl: 'https://github.com/acme/api/pull/300',
+  mergedAt: '2026-12-20T10:00:00Z', note: null,
+  draft: { title: 'Reverted: Add cache', type: 'incident', severity: 'warning', files: ['src/cache.js'], functions: [], description: 'PR #300 was merged as a revert.', resolution: '', saferPath: '', date: '2026-12-20' },
+});
+const liveRoutes = (candidates, admin = { tokenConfigured: true }) => ({
+  'api/status': { body: { ...sample('status'), memories: { source: 'file', count: 0, sampleData: false }, admin, candidates: { pending: candidates.length, approved: 0, rejected: 0 } } },
+  'api/reviews': { body: [] },
+  'api/memories': { body: [] },
+  'api/candidates': { body: candidates },
+});
+
+test('preview: the Candidates tab shows the two samples, labelled, with every control disabled', async () => {
+  const { d, close } = await open({ search: '?preview=1', hash: '#/candidates', routes: previewRoutes() });
+  const view = d.getElementById('view');
+  assert.equal(view.querySelectorAll('.cand').length, 2);
+  assert.match(view.textContent, /Sample data: these two candidates are fictional and approving is turned off in preview/);
+  assert.equal(d.getElementById('admin-token'), null, 'no token box in preview');
+  for (const c of view.querySelectorAll('.cand')) {
+    assert.ok([...c.querySelectorAll('input, select, textarea, button')].every((x) => x.disabled), 'all controls disabled');
+  }
+  assert.equal(d.getElementById('count-candidates').textContent, '2');
+  assert.equal(view.querySelector('a[href^="https://"]'), null, 'sample candidates have no GitHub link');
+  close();
+});
+
+test('live: approve stays disabled until a token and a resolution are entered, then sends the bearer token and the edits', async () => {
+  const sent = [];
+  const routes = liveRoutes([liveCandidate()]);
+  const { w, d, close } = await open({ hash: '#/candidates', routes });
+  w.fetch = ((orig) => (url, init) => {
+    if (init && init.method === 'POST') {
+      sent.push({ url, init });
+      routes['api/candidates'] = { body: [{ ...liveCandidate(), status: 'approved', decision: null }] };
+      return respond({ candidate: {}, memory: { id: 'm1' } }, 200);
+    }
+    return orig(url);
+  })(w.fetch);
+  const approve = [...d.querySelectorAll('button')].find((b) => /Approve/.test(b.textContent));
+  assert.equal(approve.disabled, true);
+  const token = d.getElementById('admin-token');
+  assert.equal(token.type, 'password');
+  token.value = TOKEN_FOR_TEST; token.dispatchEvent(new w.Event('input'));
+  assert.equal(approve.disabled, true, 'still disabled: no resolution yet');
+  const resolution = [...d.querySelectorAll('textarea')].find((t) => /Only you know/.test(t.placeholder));
+  resolution.value = 'Rolled back until sessions move to Redis.'; resolution.dispatchEvent(new w.Event('input'));
+  assert.equal(approve.disabled, false);
+  const files = [...d.querySelectorAll('textarea')][0];
+  files.value = 'src/cache.js\n\n  src/other.js  \n';
+  approve.click();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, 'api/candidates/acme__api__300/approve');
+  assert.equal(sent[0].init.headers.Authorization, 'Bearer ' + TOKEN_FOR_TEST);
+  const body = JSON.parse(sent[0].init.body);
+  assert.equal(body.edits.resolution, 'Rolled back until sessions move to Redis.');
+  assert.deepEqual(body.edits.files, ['src/cache.js', 'src/other.js']);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.match(d.getElementById('view').textContent, /Approved/, 'the list refreshes after approving');
+  assert.equal(w.localStorage.length, 0);
+  assert.equal(w.sessionStorage.length, 0);
+  assert.doesNotMatch(w.location.href, new RegExp(TOKEN_FOR_TEST));
+  close();
+});
+
+test('live: server errors are shown in plain words and the token is not echoed', async () => {
+  for (const [status, expect] of [[401, /admin token was not accepted/], [503, /no ADMIN_TOKEN/], [429, /Too many wrong tokens/], [422, /Resolution is too short/]]) {
+    const { w, d, close } = await open({ hash: '#/candidates', routes: liveRoutes([liveCandidate()]) });
+    w.fetch = ((orig) => (url, init) => (init && init.method === 'POST' ? respond({ error: 'raw ' + TOKEN_FOR_TEST, errors: status === 422 ? ['Resolution is too short'] : [] }, status) : orig(url)))(w.fetch);
+    const token = d.getElementById('admin-token');
+    token.value = TOKEN_FOR_TEST; token.dispatchEvent(new w.Event('input'));
+    const resolution = [...d.querySelectorAll('textarea')].find((t) => /Only you know/.test(t.placeholder));
+    resolution.value = 'x'.repeat(20); resolution.dispatchEvent(new w.Event('input'));
+    [...d.querySelectorAll('button')].find((b) => /Approve/.test(b.textContent)).click();
+    await new Promise((r) => setTimeout(r, 30));
+    const err = d.querySelector('.err');
+    if (status === 422) assert.match(err.textContent, expect);
+    else { assert.match(err.textContent, expect); assert.doesNotMatch(err.textContent, new RegExp(TOKEN_FOR_TEST)); }
+    close();
+  }
+});
+
+test('live: with no ADMIN_TOKEN on the server the tab says so and the buttons stay off', async () => {
+  const { d, close } = await open({ hash: '#/candidates', routes: liveRoutes([liveCandidate()], { tokenConfigured: false }) });
+  assert.match(d.getElementById('view').textContent, /no ADMIN_TOKEN set/);
+  const token = d.getElementById('admin-token');
+  const w = d.defaultView;
+  token.value = TOKEN_FOR_TEST; token.dispatchEvent(new w.Event('input'));
+  assert.ok([...d.querySelectorAll('.cand button')].every((b) => b.disabled));
+  close();
+});
+
+test('live: candidate text is shown as text, and only https pull request links are linked', async () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const c = liveCandidate(); c.prTitle = evil; c.draft.title = evil; c.draft.description = evil; c.prUrl = 'javascript:alert(1)';
+  const { d, close } = await open({ hash: '#/candidates', routes: liveRoutes([c]) });
+  const view = d.getElementById('view');
+  assert.equal(view.querySelector('img'), null);
+  assert.equal(view.querySelector('a[href^="javascript"]'), null);
+  assert.ok(view.textContent.includes(evil));
+  close();
+});
+
+test('live: an empty queue gets one plain line; the Status tab reports the token and queue counts', async () => {
+  const { d, close } = await open({ hash: '#/candidates', routes: liveRoutes([]) });
+  assert.match(d.getElementById('view').textContent, /No candidates are waiting/);
+  d.defaultView.location.hash = '#/status';
+  d.defaultView.dispatchEvent(new d.defaultView.Event('hashchange'));
+  const text = d.getElementById('view').textContent;
+  assert.match(text, /Admin token\s*Set/);
+  assert.match(text, /Candidates\s*0 waiting, 0 approved, 0 rejected/);
+  close();
+});
+
+test('the dashboard still loads if the candidates list cannot be fetched', async () => {
+  const routes = liveRoutes([]); delete routes['api/candidates'];
+  const { d, close } = await open({ routes });
+  assert.match(d.getElementById('view').textContent, /No reviews yet/);
+  close();
+});
+
+test('nav: the active tab keeps its fill on hover (hover is lighter than active)', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'styles.css'), 'utf8');
+  assert.match(css, /nav a\[aria-current='page'\]:hover/);
+  assert.match(css, /nav a:hover \{ background: #F3F5F4/);
 });

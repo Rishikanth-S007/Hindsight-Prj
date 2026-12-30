@@ -88,19 +88,15 @@ async function processPR(payload, deps = {}) {
     });
 
     record.summary = summary;
-    const commentText = appendReflection(warningText, record.reflection);
+    const commentText = `${appendReflection(warningText, record.reflection)}\n\n<sub>Reviewed commit ${pr.headSha.slice(0, 7)}.</sub>`;
 
+    // One comment per pull request: created the first time, edited on later pushes.
     try {
-      await github.postReviewComment(ref, pr.number, commentText, pr.headSha);
+      const posted = await github.upsertComment(ref, pr.number, commentText);
       record.commentPosted = true;
-    } catch (reviewErr) {
-      console.warn(`[AGENT] Review comment failed (${reviewErr.status || reviewErr.message}); trying a plain comment`);
-      try {
-        await github.postIssueComment(ref, pr.number, commentText);
-        record.commentPosted = true;
-      } catch (issueErr) {
-        throw new Error(`Could not post a comment to GitHub: ${issueErr.status || issueErr.message}`);
-      }
+      record.commentAction = posted.action;
+    } catch (err) {
+      throw new Error(`Could not post a comment to GitHub: ${err.status || err.message}`);
     }
 
     record.processingTime = `${Date.now() - startTime}ms`;

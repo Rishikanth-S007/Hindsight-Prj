@@ -49,6 +49,9 @@ function intIn(value, min, max, fallback) {
 
 function buildConfig(env = process.env, { envFileFound = true } = {}) {
   const warnings = [];
+  if (clean(env.ADMIN_TOKEN) && clean(env.ADMIN_TOKEN).length < 16) {
+    warnings.push('ADMIN_TOKEN is shorter than 16 characters. Use a long random value (for example: openssl rand -hex 24).');
+  }
 
   const bankFromNew = clean(env.HINDSIGHT_BANK_ID);
   const bankFromLegacy = clean(env.HINDSIGHT_PIPELINE_ID);
@@ -78,6 +81,9 @@ function buildConfig(env = process.env, { envFileFound = true } = {}) {
     port: parsePort(env.PORT),
     demoMode: bool(env.DEMO_MODE),
     adminToken: clean(env.ADMIN_TOKEN),
+    // Number of reverse proxies in front of the server (Render: 1). Needed so the admin login
+    // limiter sees real client addresses instead of the proxy's.
+    trustProxy: intIn(env.TRUST_PROXY, 0, 5, 0),
     envFileFound,
     webhook: { concurrency: parseConcurrency(env.WEBHOOK_CONCURRENCY) },
     groq: {
@@ -127,6 +133,7 @@ function buildConfig(env = process.env, { envFileFound = true } = {}) {
       dataDir,
       memoriesFile: path.join(dataDir, 'memories.json'),
       reviewsFile: path.join(dataDir, 'reviews.json'),
+      candidatesFile: path.join(dataDir, 'candidates.json'),
       publicDir: path.join(ROOT, 'public'),
     },
     warnings,

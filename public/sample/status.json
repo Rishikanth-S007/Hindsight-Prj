@@ -21,6 +21,14 @@
     "sampleData": true,
     "skipped": 0
   },
+  "admin": {
+    "tokenConfigured": false
+  },
+  "candidates": {
+    "pending": 2,
+    "approved": 0,
+    "rejected": 0
+  },
   "groq": {
     "configured": false,
     "model": "openai/gpt-oss-120b",

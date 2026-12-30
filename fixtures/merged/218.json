@@ -1,0 +1,15 @@
+{
+  "repo": "acme/api",
+  "number": 218,
+  "title": "Revert \"Cache user sessions in memory\"",
+  "author": "priya-n",
+  "headRef": "revert-201-session-cache",
+  "labels": [],
+  "mergedAt": "2026-12-23T08:40:00Z",
+  "body": "Reverts acme/api#201.\n\nThe in-memory session cache doubled memory use on the auth service within a day and pods were restarting. Rolling back until sessions move to Redis.",
+  "files": [
+    { "filename": "src/services/sessionCache.js", "status": "removed", "additions": 0, "deletions": 85 },
+    { "filename": "src/auth/session.js", "status": "modified", "additions": 4, "deletions": 21 },
+    { "filename": "package-lock.json", "status": "modified", "additions": 30, "deletions": 12 }
+  ]
+}

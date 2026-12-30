@@ -8,9 +8,9 @@ const file = (name, patch = '+x') => ({ filename: name, patch, status: 'modified
 const SHA = 'c'.repeat(40);
 const AUTH_PATCH = "@@ -41,6 +41,6 @@ function createToken(user) {\n function createToken(user) {\n   return jwt.sign({ sub: user.id }, SECRET, {\n-    expiresIn: '15m',\n+    // sessions never expire\n   });\n }";
 
-const PAYLOAD = (owner = 'acme', repo = 'api', number = 7) => ({
+const PAYLOAD = (owner = 'acme', repo = 'api', number = 7, sha = SHA) => ({
   action: 'opened',
-  pull_request: { number, title: 'Remove token expiry', user: { login: 'dev' }, head: { sha: SHA } },
+  pull_request: { number, title: 'Remove token expiry', user: { login: 'dev' }, head: { sha } },
   repository: { name: repo, owner: { login: owner } },
 });
 
@@ -75,9 +75,9 @@ test('happy path: a matching file produces a review comment on the payload repo,
     assert.equal(r.ok, true);
     const posts = gh.posts();
     assert.equal(posts.length, 1);
-    assert.equal(posts[0].path, '/repos/acme/api/pulls/7/reviews');
-    assert.equal(posts[0].body.event, 'COMMENT');
-    assert.equal(posts[0].body.commit_id, SHA);
+    assert.equal(posts[0].path, '/repos/acme/api/issues/7/comments');
+    assert.match(posts[0].body.body, /^<!-- shadow-architect:comment -->/);
+    assert.match(posts[0].body.body, new RegExp('Reviewed commit ' + SHA.slice(0, 7)));
     assert.match(posts[0].body.body, /JWT token expiry removal/);
     assert.match(posts[0].body.body, /sample data/);
     assert.match(posts[0].body.body, /src\/auth\/session\.js line 43 \(removed\)/);
@@ -95,22 +95,26 @@ test('comments go to the repository named in the payload, even if env names anot
   const gh = await fakeGithub({ filesByPr: { 4: [file('src/auth/session.js', AUTH_PATCH)] } });
   try {
     await run(gh, PAYLOAD('other-org', 'other-repo', 4), { GITHUB_OWNER: 'env-owner', GITHUB_REPO: 'env-repo' });
-    assert.ok(gh.calls.every((c) => c.path.startsWith('/repos/other-org/other-repo/')), JSON.stringify(gh.calls.map((c) => c.path)));
+    assert.ok(gh.calls.filter((c) => c.path !== '/user').every((c) => c.path.startsWith('/repos/other-org/other-repo/')), JSON.stringify(gh.calls.map((c) => c.path)));
   } finally { await gh.close(); }
 });
 
-test('if the review endpoint fails, a plain issue comment is posted instead', async () => {
-  const gh = await fakeGithub({ filesByPr: { 7: [file('src/auth/session.js', AUTH_PATCH)] }, reviewStatus: 422 });
+test('a second push edits the same comment instead of posting a new one', async () => {
+  const gh = await fakeGithub({ filesByPr: { 7: [file('src/auth/session.js', AUTH_PATCH)] } });
   try {
-    const r = await run(gh, PAYLOAD());
-    assert.equal(r.ok, true);
-    assert.deepEqual(gh.posts().map((p) => p.path), ['/repos/acme/api/pulls/7/reviews', '/repos/acme/api/issues/7/comments']);
-    assert.equal(r.review.commentPosted, true);
+    const r1 = await run(gh, PAYLOAD());
+    assert.equal(r1.review.commentAction, 'created');
+    const r2 = await run(gh, PAYLOAD('acme', 'api', 7, 'b'.repeat(40)));
+    assert.equal(r2.ok, true);
+    assert.equal(gh.posts().length, 1);
+    assert.equal(gh.patches().length, 1);
+    assert.equal(r2.review.commentAction, 'updated');
+    assert.equal(gh.comments[7].length, 1);
   } finally { await gh.close(); }
 });
 
-test('if both comment endpoints fail, processPR rejects and an error review is recorded', async () => {
-  const gh = await fakeGithub({ filesByPr: { 7: [file('src/auth/session.js', AUTH_PATCH)] }, reviewStatus: 422, issueStatus: 403 });
+test('if the comment cannot be posted, processPR rejects and an error review is recorded', async () => {
+  const gh = await fakeGithub({ filesByPr: { 7: [file('src/auth/session.js', AUTH_PATCH)] }, issueStatus: 403 });
   try {
     const r = await run(gh, PAYLOAD());
     assert.equal(r.ok, false);

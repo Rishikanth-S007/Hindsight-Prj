@@ -9,7 +9,7 @@ function hindsightMode(cfg, st) {
   return st.hindsight.state === 'connected' ? 'connected' : st.hindsight.state; // configured | error
 }
 
-function buildStatus(cfg, st, now = new Date(), reflect = null, groq = null) {
+function buildStatus(cfg, st, now = new Date(), reflect = null, groq = null, candidates = null) {
   const pub = publicSummary(cfg);
   return {
     app: 'shadow-architect',
@@ -29,6 +29,8 @@ function buildStatus(cfg, st, now = new Date(), reflect = null, groq = null) {
       sampleData: st.memories.sample,
       skipped: st.memories.skipped || 0,
     },
+    admin: { tokenConfigured: Boolean(cfg.adminToken) },
+    candidates: candidates || { pending: 0, approved: 0, rejected: 0 },
     groq: {
       ...pub.groq,
       ...(groq
@@ -56,6 +58,11 @@ function describeStartup(cfg, st, reflect = null, groq = null) {
   } else {
     info('Hindsight: configured (no call made yet)');
   }
+  info(
+    cfg.adminToken
+      ? 'Admin token: set (approving candidates and POST /api/memories are enabled)'
+      : 'Admin token: not set (approving candidates and POST /api/memories are disabled)'
+  );
   if (cfg.hindsight.configured) {
     const r = cfg.hindsight.reflect;
     info(

@@ -1,0 +1,14 @@
+{
+  "repo": "acme/api",
+  "number": 219,
+  "title": "hotfix: capture a payment only once when the gateway times out",
+  "author": "meera-s",
+  "headRef": "hotfix-double-capture",
+  "labels": ["hotfix", "payments"],
+  "mergedAt": "2026-12-24T16:10:00Z",
+  "body": "Customers were charged twice when the payment gateway timed out and the retry captured again. The capture call now carries an idempotency key, and a timeout is checked against the gateway before retrying.",
+  "files": [
+    { "filename": "src/payments/capture.js", "status": "modified", "additions": 22, "deletions": 6 },
+    { "filename": "src/payments/retry.js", "status": "modified", "additions": 9, "deletions": 14 }
+  ]
+}
