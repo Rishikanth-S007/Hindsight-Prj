@@ -473,3 +473,26 @@ test('mobile nav: brand on its own line, links in one scrollable row', () => {
   const css = fs.readFileSync(path.join(PUBLIC, 'styles.css'), 'utf8');
   assert.match(css, /\.links \{ display: flex; gap: 2px; overflow-x: auto/);
 });
+
+// ── Static (Vercel) deployment ────────────────────────────────────────────────
+test('vercel.json: static output, preview redirect, and framing allowed only for the portfolio', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(PUBLIC, '..', 'vercel.json'), 'utf8'));
+  assert.equal(cfg.outputDirectory, 'public');
+  assert.ok(fs.existsSync(path.join(PUBLIC, 'index.html')));
+  assert.equal(cfg.buildCommand, null);
+  assert.equal(cfg.installCommand, null);
+  const csp = cfg.headers.flatMap((h) => h.headers).find((h) => h.key === 'Content-Security-Policy').value;
+  assert.equal(csp, "frame-ancestors 'self' https://rishikanth-s.vercel.app");
+  const r = cfg.redirects[0];
+  assert.equal(r.source, '/');
+  assert.equal(r.destination, '/?preview=1');
+  assert.deepEqual(r.missing, [{ type: 'query', key: 'preview' }]);
+  for (const f of ['status', 'reviews', 'memories', 'candidates']) assert.ok(fs.existsSync(path.join(PUBLIC, 'sample', f + '.json')), f);
+});
+
+test('mobile nav: no empty band under the nav and the active tab uses an underline', () => {
+  const css = fs.readFileSync(path.join(PUBLIC, 'styles.css'), 'utf8');
+  const mq = css.slice(css.indexOf('@media (max-width: 1000px)'));
+  assert.match(mq, /\.shell \{[^}]*align-content: start; min-height: 0;/);
+  assert.match(mq, /nav a\[aria-current='page'\], nav a\[aria-current='page'\]:hover \{ box-shadow: inset 0 -3px 0/);
+});

@@ -111,7 +111,7 @@ Writes send `Authorization: Bearer <ADMIN_TOKEN>`. The token is compared in cons
 
 The real service is a long-running Node process. Any host that runs Node works (Render, Fly, a VM). Set `DATA_DIR` to a persistent volume if you want memories and reviews to survive restarts, set `TRUST_PROXY=1` behind a proxy, and set `ADMIN_TOKEN`.
 
-For a portfolio preview with no backend, host the `public/` folder as a static site. It opens on sample data at `/?preview=1`, and also falls back to sample data if it cannot reach a server. Regenerate the samples with `npm run fixtures` after changing the matcher or sample memories (a test fails if they are stale).
+For a portfolio preview with no backend, deploy this repository to Vercel as is. `vercel.json` serves `public/` as a static site (no install or build step), sends `/` to `/?preview=1`, and allows framing only from `https://rishikanth-s.vercel.app`. Any static host works: serve the `public/` folder. It opens on sample data at `/?preview=1`, and also falls back to sample data if it cannot reach a server. Regenerate the samples with `npm run fixtures` after changing the matcher or sample memories (a test fails if they are stale).
 
 ## Hindsight commands
 
