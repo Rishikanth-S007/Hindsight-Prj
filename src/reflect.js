@@ -13,7 +13,7 @@
 
 const { config } = require('./config');
 const hindsightClient = require('./hindsightClient');
-const { defang } = require('./textSafety');
+const { defang, sanitizeModelText } = require('./textSafety');
 
 const STRONG_SEVERITY = new Set(['warning', 'critical']);
 
@@ -111,7 +111,11 @@ async function maybeReflect({ pr, analysis, key, deps = {} }) {
 
 function reflectionSection(reflection) {
   if (!reflection || reflection.status !== 'ok') return '';
-  const quoted = defang(reflection.text.slice(0, 1200)).split('\n').map((l) => `> ${l}`).join('\n');
+  // Same cleaning as the Groq summary (links, images, HTML and @mentions removed), cut at a
+  // sentence instead of mid-word, and emphasis markers dropped so a cut can never leave a
+  // half-open **bold** that would swallow the rest of the comment.
+  const clean = sanitizeModelText(String(reflection.text || '').replace(/\*\*|__|`/g, ''), { max: 1200 });
+  const quoted = clean.split('\n').map((l) => `> ${l}`).join('\n');
   const lines = [
     '**Hindsight reflection** (generated from team memory; check it against the matches above)',
     quoted,

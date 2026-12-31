@@ -46,7 +46,7 @@ const DRAFT_SEVERITY = { incident: 'critical', revert: 'warning', hotfix: 'warni
 
 function draftTitle(signal, title) {
   const t = oneLine(title);
-  if (signal === 'revert') return clip(`Reverted: ${t.replace(/^revert\s+"?(.*?)"?\s*$/i, '$1') || t}`, 120);
+  if (signal === 'revert') return clip(`Reverted: ${t.replace(/^revert(?:s|ed)?\s*[:\-]?\s*"?(.*?)"?\s*$/i, '$1') || t}`, 120);
   if (signal === 'hotfix') return clip(`Hotfix: ${t.replace(/^[\[(]?\s*hot-?fix\s*[\])]?\s*[:\-]?\s*/i, '') || t}`, 120);
   return clip(`Incident: ${t.replace(/^[\[(]?\s*(incident|post-?mortem|outage)\s*[\])]?\s*[:\-]?\s*/i, '') || t}`, 120);
 }

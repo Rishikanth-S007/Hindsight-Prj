@@ -143,6 +143,23 @@ test('the comment section is labelled, quoted, and cannot ping people with @ment
   assert.doesNotMatch(section, /@octocat|@bob/);
 });
 
+test('a long reflection is cut at a sentence, never mid-word, and never leaves open bold', () => {
+  const sentence = 'Extending the access token lifetime widens the window in which a stolen token works. ';
+  const text = '**Incident Prevention** ' + sentence.repeat(30) + 'This directly violates the recorded rule';
+  const section = reflectionSection({ status: 'ok', text, basedOn: [] });
+  const body = section.split('\n').filter((l) => l.startsWith('> ')).join(' ');
+  assert.ok(body.length < 1300);
+  assert.match(body, /\.$/, 'ends on a full sentence');
+  assert.doesNotMatch(section, /\*\*Incident|__|`/);
+  assert.equal((section.match(/\*\*/g) || []).length, 2, 'only the label is bold');
+  assert.doesNotMatch(body, /violates the recorded rule$/);
+});
+
+test('reflection text is cleaned like any model output: links, images and HTML do not survive', () => {
+  const section = reflectionSection({ status: 'ok', text: 'See [docs](https://evil.example/x) ![p](https://evil.example/p.png) <b>now</b> https://evil.example/y', basedOn: [] });
+  assert.doesNotMatch(section, /evil\.example|<b>|!\[/);
+});
+
 test('skipped and failed reflections add nothing to the comment', () => {
   assert.equal(appendReflection('BODY', { status: 'skipped', reason: 'no-signal' }), 'BODY');
   assert.equal(appendReflection('BODY', { status: 'failed', reason: 'HTTP 500' }), 'BODY');
@@ -257,11 +274,11 @@ test('/api/status and the startup log report reflect honestly', async () => {
   const { buildStatus, describeStartup } = require('../src/status');
   const { buildConfig } = require('../src/config');
   const cfg = buildConfig({ HINDSIGHT_API_KEY: 'k', HINDSIGHT_BANK_ID: 'b', HINDSIGHT_REFLECT_DAILY_CAP: '4' });
-  const st = { hindsight: { state: 'connected', lastError: null, lastOkAt: null }, memories: { source: 'file', count: 1, sample: false, skipped: 2 } };
+  const st = { hindsight: { state: 'connected', lastError: null, lastOkAt: null }, memories: { source: 'file', count: 1, sample: false } };
   const reflect = { enabled: true, budget: 'low', usedToday: 1, dailyCap: 4 };
   const s = buildStatus(cfg, st, new Date(), reflect);
   assert.deepEqual(s.hindsight.reflect, reflect);
-  assert.equal(s.memories.skipped, 2);
+  assert.equal(s.memories.skipped, undefined);
   assert.match(describeStartup(cfg, st, reflect).join('\n'), /Hindsight reflect: on \(only for strong local matches, max 4\/day, budget low, 1 used today\)/);
   assert.match(describeStartup(buildConfig({ HINDSIGHT_API_KEY: 'k', HINDSIGHT_BANK_ID: 'b', HINDSIGHT_REFLECT: '0' }), st).join('\n'), /Hindsight reflect: off/);
   assert.doesNotMatch(describeStartup(buildConfig({}), { ...st, hindsight: { state: 'disabled' } }).join('\n'), /reflect/i);

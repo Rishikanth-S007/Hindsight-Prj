@@ -45,9 +45,11 @@ Three tabs plus a queue:
 | Local-only (default) | nothing | Matching on local memories. No network calls except GitHub if configured. |
 | + GitHub | `GITHUB_WEBHOOK_SECRET`, `GITHUB_TOKEN` | Reviews real PRs and posts the comment. |
 | + Groq | `GROQ_API_KEY` | A short labelled summary above the rules and history. |
-| + Hindsight | `HINDSIGHT_API_KEY`, `HINDSIGHT_BANK_ID` | Approved memories are stored in Hindsight, and strong matches can get a labelled reflection. |
+| + Hindsight | `HINDSIGHT_API_KEY`, `HINDSIGHT_BANK_ID` | Approved memories are also sent to Hindsight, and strong matches can get a labelled reflection built from them. |
 
 Hindsight Cloud has no permanent free tier, so it stays off until you set both values. The Status tab always says plainly which of these are on.
+
+**Where memories live.** Your memories are kept in `data/memories.json` (`DATA_DIR`), and that file is the source of truth. Hindsight is write-only context for reflections: when it retains text, a model extracts facts from it and the original is not kept, so the app cannot read its own memories back from Hindsight. On a host with a temporary disk, mount a persistent volume for `DATA_DIR` or approved memories are lost on redeploy, and back the file up.
 
 ## Configuration
 
@@ -116,9 +118,9 @@ For a portfolio preview with no backend, deploy this repository to Vercel as is.
 ## Hindsight commands
 
 ```bash
-npm run hindsight:check       # connection and bank check
+npm run hindsight:check       # connection check; shows how many facts the bank holds
 npm run hindsight:bootstrap   # create the bank (append -- --seed-sample --yes to load the sample set)
-npm run hindsight:sync        # push local memories to Hindsight
+npm run hindsight:sync        # send every real memory in data/memories.json to Hindsight (safe to repeat: each is replaced by id)
 ```
 
 ## Tests
@@ -127,13 +129,13 @@ npm run hindsight:sync        # push local memories to Hindsight
 npm test
 ```
 
-254 tests run with Node's built-in runner, plus jsdom for the dashboard. GitHub, Hindsight and Groq are replaced by local fake servers, so the suite needs no keys and no network.
+267 tests run with Node's built-in runner, plus jsdom for the dashboard. GitHub, Hindsight and Groq are replaced by local fake servers, so the suite needs no keys and no network.
 
 ## Known limitations and what has not been tested live
 
 - The Hindsight, Groq and GitHub integrations have been tested against local fake servers that follow their documented contracts, not against the live services. Before relying on them, check:
   - **GitHub:** the bot's comment is found and edited on a second push (with a personal token and with an app token), and a real merged-PR payload creates a candidate.
-  - **Hindsight:** `npm run hindsight:check`, then approve a candidate and confirm it appears in the bank; confirm a reflection call returns and is labelled.
+  - **Hindsight:** `npm run hindsight:check`, then approve a candidate and confirm the bank's fact count goes up and that a reflection call returns and is labelled. This has been run once against a sandbox bank: reflections work, and that run is what showed that memories cannot be read back from Hindsight (see above).
   - **Groq:** a real summary comes back inside the free-tier limits, and the cool-down behaves on a 429.
   - **Proxy:** with `TRUST_PROXY=1` on your host, wrong-token lockouts count per client, not per proxy.
 - Matching is by path and function name. It does not understand code semantics, so a risky change to a file no memory names is not caught.

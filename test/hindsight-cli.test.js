@@ -32,20 +32,21 @@ test('without credentials every command says so and contacts nothing', async () 
   } finally { await fake.close(); }
 });
 
-test('check reports the bank, how many memories parse, and how many items were skipped', async () => {
+test('check reports the bank and how many extracted facts it holds, and says memories come from the local file', async () => {
   const fake = await fakeHindsight((r) => {
-    if (r.method === 'GET' && r.path === '/v1/default/banks/b') return { body: {} };
+    if (r.method === 'GET' && r.path === '/v1/default/banks') return { body: { banks: [{ bank_id: 'b' }], total: 1 } };
     if (r.path.endsWith('/memories/list')) return { body: { total: 3, items: [item(1), item(2), { id: 'x', text: 'unrelated' }] } };
   });
   try {
     const r = await cli(['check'], base(fake, tmpDir()));
     assert.equal(r.code, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /2 memories in Shadow Architect format, 1 other items skipped/);
+    assert.match(r.stdout, /The bank holds 3 extracted facts/);
+    assert.match(r.stdout, /memories are read from data\/memories\.json/);
   } finally { await fake.close(); }
 });
 
 test('check on a missing bank points at bootstrap', async () => {
-  const fake = await fakeHindsight(() => ({ status: 404, body: {} }));
+  const fake = await fakeHindsight(() => ({ body: { banks: [{ bank_id: 'someone-else' }], total: 1 } }));
   try {
     const r = await cli(['check'], base(fake, tmpDir()));
     assert.equal(r.code, 1);
@@ -56,7 +57,7 @@ test('check on a missing bank points at bootstrap', async () => {
 test('bootstrap creates a missing bank; run again it leaves the bank alone', async () => {
   let exists = false;
   const fake = await fakeHindsight((r) => {
-    if (r.method === 'GET') return exists ? { body: {} } : { status: 404, body: {} };
+    if (r.method === 'GET') return { body: { banks: exists ? [{ bank_id: 'b' }] : [], total: exists ? 1 : 0 } };
     if (r.method === 'PUT') { exists = true; return { body: {} }; }
   });
   try {
@@ -69,10 +70,10 @@ test('bootstrap creates a missing bank; run again it leaves the bank alone', asy
   } finally { await fake.close(); }
 });
 
-test('--seed-sample refuses without --yes, and refuses a bank that already has memories', async () => {
+test('--seed-sample refuses without --yes, and refuses a bank that already has facts', async () => {
   const retained = [];
   const fake = await fakeHindsight((r) => {
-    if (r.method === 'GET' && r.path === '/v1/default/banks/b') return { body: {} };
+    if (r.method === 'GET' && r.path === '/v1/default/banks') return { body: { banks: [{ bank_id: 'b' }], total: 1 } };
     if (r.path.endsWith('/memories/list')) return { body: { total: 1, items: [item(1)] } };
     if (r.method === 'POST') { retained.push(r.body); return { body: {} }; }
   });
@@ -82,7 +83,7 @@ test('--seed-sample refuses without --yes, and refuses a bank that already has m
     assert.match(noYes.stdout, /FICTIONAL/);
     const full = await cli(['bootstrap', '--seed-sample', '--yes'], base(fake, tmpDir()));
     assert.equal(full.code, 1);
-    assert.match(full.stdout, /already holds 1 memories; not seeding/);
+    assert.match(full.stdout, /already holds 1 facts; not seeding/);
     assert.equal(retained.length, 0);
   } finally { await fake.close(); }
 });
@@ -90,7 +91,7 @@ test('--seed-sample refuses without --yes, and refuses a bank that already has m
 test('--seed-sample --yes on an empty bank retains the 12 samples marked SAMPLE', async () => {
   const retained = [];
   const fake = await fakeHindsight((r) => {
-    if (r.method === 'GET' && r.path === '/v1/default/banks/b') return { body: {} };
+    if (r.method === 'GET' && r.path === '/v1/default/banks') return { body: { banks: [{ bank_id: 'b' }], total: 1 } };
     if (r.path.endsWith('/memories/list')) return { body: { total: 0, items: [] } };
     if (r.method === 'POST') { retained.push(r.body.items[0].content); return { body: {} }; }
   });
@@ -103,24 +104,46 @@ test('--seed-sample --yes on an empty bank retains the 12 samples marked SAMPLE'
   } finally { await fake.close(); }
 });
 
-test('sync writes data/memories.json, and never overwrites it with nothing', async () => {
+test('sync sends real memories under their own ids, never the samples, and says how many went', async () => {
+  const dir = tmpDir();
+  fs.writeFileSync(path.join(dir, 'memories.json'), JSON.stringify([
+    { id: 'mem_1', title: 'Real one', type: 'incident', severity: 'critical', files: ['a.js'], functions: [], description: 'd', resolution: 'r', saferPath: 's', date: '2026-01-01' },
+    { id: 'mem_2', title: 'Real two', type: 'hotfix', severity: 'warning', files: ['b.js'], functions: [], description: 'd', resolution: 'r', date: '2026-01-02' },
+    { id: 'smp_1', title: 'Sample', type: 'incident', severity: 'info', files: ['c.js'], functions: [], description: 'd', resolution: 'r', date: '2026-01-03', sample: true },
+  ]));
+  const retained = [];
+  const fake = await fakeHindsight((r) => {
+    if (r.method === 'GET' && r.path === '/v1/default/banks') return { body: { banks: [{ bank_id: 'b' }], total: 1 } };
+    if (r.method === 'POST') { retained.push(r.body.items[0]); return { body: {} }; }
+  });
+  try {
+    const r = await cli(['sync'], base(fake, dir));
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /Sent 2 of 2 memories to Hindsight/);
+    assert.deepEqual(retained.map((i) => i.document_id), ['mem_1', 'mem_2']);
+    assert.ok(retained.every((i) => i.update_mode === 'replace'));
+    const again = await cli(['sync'], base(fake, dir));
+    assert.deepEqual(retained.slice(2).map((i) => i.document_id), ['mem_1', 'mem_2'], 'a second run reuses the same ids');
+    assert.equal(again.code, 0);
+  } finally { await fake.close(); }
+});
+
+test('sync with nothing to send, or a failing retain, exits 1 and leaves data/memories.json alone', async () => {
   const dir = tmpDir();
   const file = path.join(dir, 'memories.json');
-  fs.writeFileSync(file, JSON.stringify([{ title: 'keep me' }]));
-
-  const empty = await fakeHindsight((r) => (r.path.endsWith('/memories/list') ? { body: { total: 1, items: [{ id: 'x', text: 'unrelated' }] } } : undefined));
+  const none = await fakeHindsight((r) => (r.method === 'GET' ? { body: { banks: [{ bank_id: 'b' }], total: 1 } } : undefined));
   try {
-    const r = await cli(['sync'], base(empty, dir));
+    const r = await cli(['sync'], base(none, dir));
     assert.equal(r.code, 1);
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [{ title: 'keep me' }]);
-  } finally { await empty.close(); }
-
-  const full = await fakeHindsight((r) => (r.path.endsWith('/memories/list') ? { body: { total: 2, items: [item(1), item(2)] } } : undefined));
+    assert.match(r.stdout, /no real memories/);
+  } finally { await none.close(); }
+  fs.writeFileSync(file, JSON.stringify([{ id: 'mem_1', title: 'Keep me', type: 'incident', severity: 'info', files: ['a.js'], functions: [], description: 'd', resolution: 'r', date: '2026-01-01' }]));
+  const before = fs.readFileSync(file, 'utf8');
+  const failing = await fakeHindsight((r) => (r.method === 'GET' ? { body: { banks: [{ bank_id: 'b' }], total: 1 } } : { status: 401, body: {} }));
   try {
-    const r = await cli(['sync'], base(full, dir));
-    assert.equal(r.code, 0, r.stdout + r.stderr);
-    const written = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.deepEqual(written.map((m) => m.title), ['Memory 1', 'Memory 2']);
-    assert.equal(written[0].saferPath, 's');
-  } finally { await full.close(); }
+    const r = await cli(['sync'], base(failing, dir));
+    assert.equal(r.code, 1);
+    assert.match(r.stdout, /Sent 0 of 1/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+  } finally { await failing.close(); }
 });

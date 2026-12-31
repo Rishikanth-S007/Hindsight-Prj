@@ -327,7 +327,7 @@
       var box = el('section', { class: 'reflection', 'aria-label': 'Hindsight reflection' },
         el('h2', { text: 'Hindsight reflection' }),
         el('p', { class: 'dim', text: 'Generated from team memory. The matches below come from Shadow Architect itself; this does not change the verdict.' }),
-        el('p', { class: 'r-text', text: x.text })
+        el('p', { class: 'r-text', text: String(x.text || '').replace(/\*\*|__|`/g, '') })
       );
       if (x.basedOn && x.basedOn.length) {
         box.appendChild(el('p', { class: 'dim', text: 'Based on: ' + x.basedOn.join('; ') }));
@@ -414,8 +414,8 @@
       note.appendChild(el('p', { class: 'dim', text: m.confidence === 'low' ? 'Possible match only: low confidence.' : 'Related match: medium confidence.' }));
     }
     note.appendChild(reasons);
-    var safer = m.saferPath || m.resolution;
-    if (safer) note.appendChild(el('div', { class: 'safe' }, el('b', { text: 'Safer path: ' }), safer));
+    if (m.resolution) note.appendChild(el('div', { class: 'safe' }, el('b', { text: 'Resolution: ' }), m.resolution));
+    if (m.saferPath) note.appendChild(el('div', { class: 'safe' }, el('b', { text: 'Safer path: ' }), m.saferPath));
     return note;
   }
 
@@ -572,7 +572,8 @@
     );
     var body = el('div', { class: 'm-body' });
     if (m.description) body.appendChild(el('p', { text: m.description }));
-    if (m.resolution) body.appendChild(el('p', null, el('b', { text: 'Safer path: ' }), m.resolution));
+    if (m.resolution) body.appendChild(el('p', null, el('b', { text: 'Resolution: ' }), m.resolution));
+    if (m.saferPath) body.appendChild(el('p', null, el('b', { text: 'Safer path: ' }), m.saferPath));
     if (m.files && m.files.length) body.appendChild(el('p', { class: 'files' }, m.files.map(function (f) { return el('code', { text: f }); })));
     return el('li', null, el('details', null, summary, body));
   }

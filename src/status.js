@@ -24,10 +24,9 @@ function buildStatus(cfg, st, now = new Date(), reflect = null, groq = null, can
       reflect: reflect || { enabled: false, budget: cfg.hindsight.reflect.budget, usedToday: 0, dailyCap: cfg.hindsight.reflect.dailyCap },
     },
     memories: {
-      source: st.memories.source, // none | file | hindsight | sample
+      source: st.memories.source, // none | file | sample
       count: st.memories.count,
       sampleData: st.memories.sample,
-      skipped: st.memories.skipped || 0,
     },
     admin: { tokenConfigured: Boolean(cfg.adminToken) },
     candidates: candidates || { pending: 0, approved: 0, rejected: 0 },
@@ -77,8 +76,6 @@ function describeStartup(cfg, st, reflect = null, groq = null) {
     warn('Memories: 0 loaded. Run `npm run seed` for the sample set, or set DEMO_MODE=1.');
   } else if (source === 'file') {
     info(`Memories: ${count} loaded from data/memories.json${sample ? ' (sample data)' : ''}`);
-  } else if (source === 'hindsight') {
-    info(`Memories: ${count} loaded from Hindsight`);
   } else if (source === 'sample') {
     info(`Memories: ${count} sample memories in memory (DEMO_MODE, nothing written to disk)`);
   }

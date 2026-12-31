@@ -57,7 +57,8 @@ function deterministicWarning({ analysis, note, summary }) {
       const locs = memoryLocations(analysis, mem.id || mem.title);
       if (locs.length) lines.push(`  - Where: ${[...new Set(locs)].join(', ')}`);
       if (m.confidence !== 'high') lines.push(`  - Match confidence: ${m.confidence}`);
-      if (mem.resolution) lines.push(`  - Safer path: ${defang(mem.resolution)}`);
+      if (mem.resolution) lines.push(`  - Resolution: ${defang(mem.resolution)}`);
+      if (mem.saferPath) lines.push(`  - Safer path: ${defang(mem.saferPath)}`);
     }
     lines.push('');
   }
@@ -108,7 +109,7 @@ function memoriesBlock(analysis) {
 <title>${clip(mem.title, 160)}</title>
 <where>${clip(locs, 240)}</where>
 <what_happened>${clip(mem.description, 500)}</what_happened>
-<resolution>${clip(mem.resolution, 300)}</resolution>
+<resolution>${clip(mem.resolution, 300)}</resolution>${mem.saferPath ? `\n<safer_path>${clip(mem.saferPath, 300)}</safer_path>` : ''}
 </memory>`;
     })
     .join('\n');

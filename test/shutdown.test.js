@@ -13,7 +13,8 @@ function freePort() {
   });
 }
 
-test('SIGTERM stops the server cleanly (exit code 0)', async () => {
+// Windows has no real SIGTERM: child.kill() ends the process abruptly, so this check only means something on POSIX.
+test('SIGTERM stops the server cleanly (exit code 0)', { skip: process.platform === 'win32' && 'SIGTERM is not delivered on Windows' }, async () => {
   const port = await freePort();
   const child = spawn(process.execPath, ['src/server.js'], {
     cwd: ROOT,

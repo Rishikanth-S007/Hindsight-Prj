@@ -44,6 +44,10 @@ test('draft: title, type, severity; the resolution is left empty for a person to
   assert.equal(c.draft.date, '2026-12-23');
   assert.equal(c.status, 'pending');
   assert.equal(draftTitle('hotfix', '[Hotfix] fix NPE'), 'Hotfix: fix NPE');
+  assert.equal(draftTitle('revert', 'Revert: fix auth timeout'), 'Reverted: fix auth timeout');
+  assert.equal(draftTitle('revert', 'Revert - fix auth timeout'), 'Reverted: fix auth timeout');
+  assert.equal(draftTitle('revert', 'Revert "Add cache"'), 'Reverted: Add cache');
+  assert.equal(draftTitle('revert', 'Reverted: Add cache'), 'Reverted: Add cache');
   assert.equal(candidateId(pr), 'acme__api__218');
 });
 

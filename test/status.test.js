@@ -45,7 +45,7 @@ test('startup report names the memory source and marks sample data', () => {
   const cfg = buildConfig({});
   assert.match(describeStartup(cfg, st({ memories: { source: 'file', count: 12, sample: true } })).join('\n'), /12 loaded from data\/memories\.json \(sample data\)/);
   assert.match(describeStartup(cfg, st({ memories: { source: 'sample', count: 12, sample: true } })).join('\n'), /sample memories in memory \(DEMO_MODE/);
-  assert.match(describeStartup(cfg, st({ memories: { source: 'hindsight', count: 4, sample: false } })).join('\n'), /4 loaded from Hindsight/);
+  assert.doesNotMatch(describeStartup(cfg, st({ memories: { source: 'none', count: 0, sample: false } })).join('\n'), /loaded from Hindsight/);
 });
 
 async function withApp(cfg, fn) {

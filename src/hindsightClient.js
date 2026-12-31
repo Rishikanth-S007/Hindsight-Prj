@@ -5,7 +5,8 @@
 // configured this module makes no network calls and says so through getStatus().
 //
 // API contract used (Hindsight docs, docs.hindsight.ai; Bearer auth, bank in the path):
-//   GET  /v1/default/banks/{bank}                    bank exists?
+//   GET  /v1/default/banks                           bank exists? ?limit&offset -> { banks: [{ bank_id }], total }
+//                                                    (GET on a single bank answers 405 on Hindsight Cloud, so it is never used)
 //   PUT  /v1/default/banks/{bank}                    create or update (name, background, disposition)
 //   POST /v1/default/banks/{bank}/memories           retain   { items: [{ content }], async }
 //   GET  /v1/default/banks/{bank}/memories/list      list     ?limit&offset -> { items, total }
@@ -15,6 +16,7 @@
 
 const axios = require('axios');
 const fs = require('fs');
+const crypto = require('crypto');
 const { config } = require('./config');
 const { sampleMemories } = require('./sampleMemories');
 
@@ -42,12 +44,12 @@ const status = {
     lastError: null,
     lastOkAt: null,
   },
-  memories: { source: 'none', count: 0, sample: false, skipped: 0 },
+  memories: { source: 'none', count: 0, sample: false },
 };
 
-function setMemories(list, source, skipped = 0) {
+function setMemories(list, source) {
   memoryCache = list;
-  status.memories = { source, count: list.length, sample: list.length > 0 && list.every((m) => m.sample), skipped };
+  status.memories = { source, count: list.length, sample: list.length > 0 && list.every((m) => m.sample) };
 }
 
 function bumpCount() {
@@ -115,11 +117,10 @@ async function call(method, url, { data, params, timeout, idempotent = true } = 
   }
 }
 
-// ── Memory text format (what we retain, and parse back from list) ────────────
-const FIELDS = ['TITLE', 'TYPE', 'SEVERITY', 'FILES', 'FUNCTIONS', 'DESCRIPTION', 'RESOLUTION', 'SAFER PATH', 'DATE', 'SAMPLE'];
-const FIELD_LINE = new RegExp(`^(${FIELDS.join('|')}):[ \\t]*(.*)$`);
-const SEVERITIES = new Set(['critical', 'warning', 'info']);
-
+// ── Memory text format (what we retain) ──────────────────────────────────────
+// Hindsight does not keep this text: its retain call has a model extract facts from it, and the
+// memories list returns those facts, not our lines. So it cannot be read back and parsed. Our own
+// memories live in data/memories.json; the text below is only what the reflection is built from.
 const oneLine = (v) => String(v ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
 
 function formatMemoryContent(m) {
@@ -137,40 +138,11 @@ function formatMemoryContent(m) {
   ].join('\n');
 }
 
-const csv = (v) => v.split(',').map((x) => x.trim()).filter(Boolean);
-
-// Anchored at the start of a line, so a description that mentions "TYPE:" cannot
-// overwrite the type. Lines that start no known field continue the previous one.
-// Returns null for text that is not in our format (so unrelated Hindsight items
-// are counted as skipped instead of becoming blank memories).
-function parseMemoryContent(content) {
-  const raw = {};
-  let current = null;
-  for (const line of String(content || '').split(/\r?\n/)) {
-    const m = FIELD_LINE.exec(line);
-    if (m) {
-      current = m[1];
-      raw[current] = m[2];
-    } else if (current && line.trim()) {
-      raw[current] += ` ${line.trim()}`;
-    }
-  }
-  if (!raw.TITLE || !raw.TITLE.trim()) return null;
-
-  const severity = String(raw.SEVERITY || '').trim().toLowerCase();
-  const memory = {
-    title: raw.TITLE.trim(),
-    type: (raw.TYPE || '').trim().toLowerCase() || 'incident',
-    severity: SEVERITIES.has(severity) ? severity : 'info',
-    files: csv(raw.FILES || ''),
-    functions: csv(raw.FUNCTIONS || ''),
-    description: (raw.DESCRIPTION || '').trim(),
-    resolution: (raw.RESOLUTION || '').trim(),
-    saferPath: (raw['SAFER PATH'] || '').trim(),
-    date: (raw.DATE || '').trim(),
-  };
-  if (/^(yes|true)$/i.test((raw.SAMPLE || '').trim())) memory.sample = true;
-  return memory;
+// A stable document id per memory: retaining the same memory again replaces its facts instead of
+// adding a second copy of them.
+function documentIdFor(m) {
+  if (m.id) return String(m.id).slice(0, 120);
+  return `mem_${crypto.createHash('sha1').update(oneLine(m.title)).digest('hex').slice(0, 16)}`;
 }
 
 // ── Load Memories from File ──────────────────────────────────────────────────
@@ -190,29 +162,41 @@ function loadMemoriesFromFile() {
 }
 
 // ── Store Memory ─────────────────────────────────────────────────────────────
+// Sends one memory to Hindsight for reflection. Returns true when Hindsight accepted it.
+async function retainMemory(m) {
+  if (!HINDSIGHT_ENABLED) return false;
+  try {
+    await call('post', `${BANK_PATH}/memories`, {
+      data: {
+        items: [{
+          content: formatMemoryContent(m),
+          document_id: documentIdFor(m),
+          update_mode: 'replace',
+          metadata: { source: 'shadow-architect', type: String(m.type || ''), severity: String(m.severity || '') },
+        }],
+        async: false,
+      },
+      idempotent: false,
+    });
+    return true;
+  } catch (err) {
+    return false;
+  }
+}
+
 // Returns the stored record with `stored: 'hindsight' | 'local'` so callers can
-// tell whether Hindsight really accepted it.
+// tell whether Hindsight really accepted it. The memory is always kept locally.
 async function storeMemory(memoryObject) {
   const record = { id: memoryObject.id || `local_${Date.now()}`, ...memoryObject };
-
+  let stored = 'local';
   if (HINDSIGHT_ENABLED) {
-    try {
-      console.log(`[HINDSIGHT] Storing memory: "${memoryObject.title}"`);
-      await call('post', `${BANK_PATH}/memories`, {
-        data: { items: [{ content: formatMemoryContent(memoryObject) }], async: false },
-        idempotent: false,
-      });
-      memoryCache.push(record);
-      bumpCount();
-      return { ...record, stored: 'hindsight' };
-    } catch (err) {
-      console.warn(`[HINDSIGHT] Store failed (${status.hindsight.lastError}); kept locally only`);
-    }
+    console.log(`[HINDSIGHT] Storing memory: "${memoryObject.title}"`);
+    if (await retainMemory(record)) stored = 'hindsight';
+    else console.warn(`[HINDSIGHT] Store failed (${status.hindsight.lastError}); kept locally only`);
   }
-
   memoryCache.push(record);
   bumpCount();
-  return { ...record, stored: 'local' };
+  return { ...record, stored };
 }
 
 // ── List every memory in the bank (paginated) ────────────────────────────────
@@ -232,40 +216,25 @@ async function listAllMemories({ pageSize = 100, max = 2000 } = {}) {
   return { items: items.slice(0, max), total, truncated: items.length >= max && (total === null || total > max) };
 }
 
-// Pulls the bank, keeps items that are in our memory format, replaces the cache.
-// Returns { ok, count, skipped, truncated } and never throws.
-async function refreshFromHindsight() {
-  if (!HINDSIGHT_ENABLED) return { ok: false, reason: 'not-configured', count: 0, skipped: 0 };
+// How much the bank holds. These are facts Hindsight extracted, not our memories, so this is a
+// connection check only. Returns { ok, facts, truncated } and never throws.
+async function bankStats() {
+  if (!HINDSIGHT_ENABLED) return { ok: false, reason: 'not-configured', facts: 0 };
   try {
-    const { items, truncated } = await listAllMemories();
-    const parsed = [];
-    let skipped = 0;
-    for (const item of items) {
-      const memory = parseMemoryContent(item.text ?? item.content ?? '');
-      if (memory) parsed.push({ id: item.id || `hs_${parsed.length + 1}`, ...memory });
-      else skipped++;
-    }
-    setMemories(parsed, 'hindsight', skipped);
-    console.log(`[HINDSIGHT] Fetched ${items.length} items from Hindsight: ${parsed.length} memories, ${skipped} skipped (not in Shadow Architect format)`);
-    return { ok: true, count: parsed.length, skipped, truncated };
+    const { items, total, truncated } = await listAllMemories();
+    return { ok: true, facts: Number.isFinite(total) ? total : items.length, truncated };
   } catch (err) {
-    console.warn(`[HINDSIGHT] Could not list memories (${status.hindsight.lastError})`);
-    return { ok: false, reason: status.hindsight.lastError, count: 0, skipped: 0 };
+    console.warn(`[HINDSIGHT] Could not list the bank (${status.hindsight.lastError})`);
+    return { ok: false, reason: status.hindsight.lastError, facts: 0 };
   }
 }
 
 // ── Get All Memories (dashboard and matcher) ─────────────────────────────────
-// Order: cache, local file, Hindsight (only when configured), then the labelled
-// sample set (only in DEMO_MODE). Never reports success after a failure: the
-// outcome is recorded in status.memories / status.hindsight.
+// Order: cache, local file, then the labelled sample set (only in DEMO_MODE). Hindsight is never a
+// source: it keeps extracted facts, not our memories. The outcome is recorded in status.memories.
 async function getAllMemories() {
   if (memoryCache.length > 0) return memoryCache;
   if (loadMemoriesFromFile()) return memoryCache;
-
-  if (HINDSIGHT_ENABLED) {
-    await refreshFromHindsight();
-    if (memoryCache.length > 0) return memoryCache;
-  }
 
   if (config.demoMode) {
     setMemories(sampleMemories.map((m) => ({ ...m })), 'sample');
@@ -283,13 +252,34 @@ const BANK_PROFILE = {
   disposition: { skepticism: 4, literalism: 4, empathy: 2 },
 };
 
+// Looks for the bank id in the full, paginated bank list. Resolves true or false only when the
+// whole list was read; anything it cannot read or understand throws, so a bank is never created
+// (and an existing one never overwritten) on a guess.
+async function bankExists({ pageSize = 100, maxPages = 50 } = {}) {
+  let offset = 0;
+  for (let page = 0; page < maxPages; page++) {
+    const data = await call('get', '/v1/default/banks', { params: { limit: pageSize, offset } });
+    if (!data || !Array.isArray(data.banks)) throw bankListError('the bank list came back in an unexpected shape');
+    if (data.banks.some((b) => b && b.bank_id === cfg.bankId)) return true;
+    offset += data.banks.length;
+    const total = Number.isFinite(data.total) ? data.total : null;
+    if (data.banks.length === 0 || (total !== null ? offset >= total : data.banks.length < pageSize)) return false;
+  }
+  throw bankListError('the bank list is too long to search');
+}
+
+function bankListError(message) {
+  const err = new Error(message);
+  err.bankList = true;
+  return err;
+}
+
 async function ensureBank({ create = true } = {}) {
   if (!HINDSIGHT_ENABLED) return { ok: false, reason: 'not-configured' };
   try {
-    await call('get', BANK_PATH);
-    return { ok: true, created: false };
+    if (await bankExists()) return { ok: true, created: false };
   } catch (err) {
-    if (err.response?.status !== 404) return { ok: false, reason: status.hindsight.lastError };
+    return { ok: false, reason: err.bankList ? err.message : status.hindsight.lastError };
   }
   if (!create) return { ok: false, reason: 'bank-missing' };
   try {
@@ -347,12 +337,13 @@ module.exports = {
   storeMemory,
   getAllMemories,
   loadMemoriesFromFile,
-  refreshFromHindsight,
+  bankStats,
+  retainMemory,
+  documentIdFor,
   listAllMemories,
   ensureBank,
   reflect,
   getStatus,
-  parseMemoryContent,
   formatMemoryContent,
   normalizeBasedOn,
 };
@@ -365,8 +356,8 @@ if (require.main === module) {
       config.warnings.forEach((w) => console.log(`[TEST] ${w}`));
       return;
     }
-    const r = await refreshFromHindsight();
-    if (r.ok) console.log(`[TEST] Connected. ${r.count} memories, ${r.skipped} skipped.`);
+    const r = await bankStats();
+    if (r.ok) console.log(`[TEST] Connected. The bank holds ${r.facts} extracted facts.`);
     else {
       console.error('[TEST] Failed:', r.reason);
       process.exitCode = 1;

@@ -11,7 +11,6 @@
 const { config } = require('../src/config');
 const hc = require('../src/hindsightClient');
 const { sampleMemories } = require('../src/sampleMemories');
-const { writeJsonAtomic } = require('../src/jsonFile');
 
 const out = (m) => console.log(m);
 
@@ -21,13 +20,14 @@ async function check() {
     out(bank.reason === 'bank-missing' ? `Bank "${config.hindsight.bankId}" does not exist. Run: npm run hindsight:bootstrap` : `Could not reach the bank: ${bank.reason}`);
     return 1;
   }
-  const r = await hc.refreshFromHindsight();
+  const r = await hc.bankStats();
   if (!r.ok) {
-    out(`Bank exists, but listing memories failed: ${r.reason}`);
+    out(`Bank exists, but listing it failed: ${r.reason}`);
     return 1;
   }
   out(`Connected to bank "${config.hindsight.bankId}" at ${config.hindsight.baseUrl}`);
-  out(`${r.count} memories in Shadow Architect format, ${r.skipped} other items skipped${r.truncated ? ' (list truncated at 2000)' : ''}.`);
+  out(`The bank holds ${r.facts} extracted facts${r.truncated ? ' (list truncated at 2000)' : ''}.`);
+  out('Hindsight keeps facts it extracts, not the text we send, so memories are read from data/memories.json. The bank is used for reflection only.');
   return 0;
 }
 
@@ -45,9 +45,9 @@ async function bootstrap(args) {
       out('Re-run with --seed-sample --yes if you want that.');
       return 1;
     }
-    const existing = await hc.refreshFromHindsight();
-    if (existing.ok && existing.count > 0) {
-      out(`The bank already holds ${existing.count} memories; not seeding.`);
+    const existing = await hc.bankStats();
+    if (existing.ok && existing.facts > 0) {
+      out(`The bank already holds ${existing.facts} facts; not seeding.`);
       return 1;
     }
     let stored = 0;
@@ -61,20 +61,27 @@ async function bootstrap(args) {
   return 0;
 }
 
+// Sends every real memory in data/memories.json to Hindsight. Each goes in under its own id, so
+// running this again replaces the earlier facts for that memory instead of adding a copy.
 async function sync() {
-  const r = await hc.refreshFromHindsight();
-  if (!r.ok) {
-    out(`Could not read memories: ${r.reason}`);
+  const bank = await hc.ensureBank({ create: false });
+  if (!bank.ok) {
+    out(bank.reason === 'bank-missing' ? `Bank "${config.hindsight.bankId}" does not exist. Run: npm run hindsight:bootstrap` : `Could not reach the bank: ${bank.reason}`);
     return 1;
   }
-  if (r.count === 0) {
-    out('The bank has no memories in Shadow Architect format; data/memories.json was not changed.');
+  const all = await hc.getAllMemories();
+  const real = all.filter((m) => !m.sample);
+  if (real.length === 0) {
+    out('There are no real memories in data/memories.json to send (sample memories are never sent by sync).');
     return 1;
   }
-  const memories = await hc.getAllMemories();
-  writeJsonAtomic(config.paths.memoriesFile, memories);
-  out(`Wrote ${memories.length} memories to ${config.paths.memoriesFile} (${r.skipped} other items skipped).`);
-  return 0;
+  let sent = 0;
+  for (const m of real) {
+    if (await hc.retainMemory(m)) sent++;
+    else out(`Could not send "${m.title}".`);
+  }
+  out(`Sent ${sent} of ${real.length} memories to Hindsight.`);
+  return sent === real.length ? 0 : 1;
 }
 
 (async () => {

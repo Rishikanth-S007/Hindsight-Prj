@@ -18,8 +18,7 @@
   "memories": {
     "source": "sample",
     "count": 12,
-    "sampleData": true,
-    "skipped": 0
+    "sampleData": true
   },
   "admin": {
     "tokenConfigured": false

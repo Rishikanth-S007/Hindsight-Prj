@@ -61,7 +61,8 @@ test('the newest critical review opens first with verdict, notes anchored to lin
   assert.ok(view.querySelectorAll('.fileblock').length >= 1);
   assert.ok(view.querySelectorAll('.note').length >= 2);
   assert.ok(view.querySelector('.diff .ln, .diff tr, .diff div'), 'diff lines rendered');
-  assert.match(view.textContent, /Safer path/);
+  assert.match(view.textContent, /Resolution:/);
+  assert.doesNotMatch(view.textContent, /Safer path:/, 'samples have no safer path, so none is invented from the resolution');
   assert.match(view.querySelector('.crumb').textContent, /sample review/);
   close();
 });
@@ -495,4 +496,37 @@ test('mobile nav: no empty band under the nav and the active tab uses an underli
   const mq = css.slice(css.indexOf('@media (max-width: 1000px)'));
   assert.match(mq, /\.shell \{[^}]*align-content: start; min-height: 0;/);
   assert.match(mq, /nav a\[aria-current='page'\], nav a\[aria-current='page'\]:hover \{ box-shadow: inset 0 -3px 0/);
+});
+
+test('a margin note shows the resolution and the safer path as two different things', async () => {
+  const routes = previewRoutes();
+  const reviews = JSON.parse(JSON.stringify(sample('reviews')));
+  const memories = reviews.flatMap((r) => r.memories || []);
+  assert.ok(memories.length, 'sample reviews carry memories');
+  memories[0].resolution = 'RESOLUTION-TEXT-ONE';
+  memories[0].saferPath = 'SAFER-PATH-TEXT-TWO';
+  routes['sample/reviews.json'] = { body: reviews };
+  const { d, close } = await open({ search: '?preview=1', routes });
+  const safe = [...d.querySelectorAll('.note .safe')].map((n) => n.textContent);
+  assert.ok(safe.includes('Resolution: RESOLUTION-TEXT-ONE'), safe.join(' | '));
+  assert.ok(safe.includes('Safer path: SAFER-PATH-TEXT-TWO'), safe.join(' | '));
+  close();
+});
+
+test('Memory bank cards show the resolution and the safer path as separate lines, and no stray markdown in a reflection', async () => {
+  const memories = [{ id: 'm1', title: 'Auth timeout', type: 'incident', severity: 'critical', date: '2026-01-01', description: 'd', resolution: 'RES-A', saferPath: 'SAFE-B', sample: false, files: ['src/a.js'], functions: [] },
+                    { id: 'm2', title: 'Old one', type: 'incident', severity: 'info', date: '2026-01-01', description: 'd', resolution: 'RES-ONLY', sample: false, files: ['src/b.js'], functions: [] }];
+  const routes = { ...previewRoutes(), 'sample/memories.json': { body: memories } };
+  const { d, close } = await open({ search: '?preview=1', hash: '#/memory', routes });
+  const cards = [...d.querySelectorAll('.memories > li')];
+  const bodyText = (i) => [...cards[i].querySelectorAll('.m-body p')].map((p) => p.textContent);
+  assert.deepEqual(bodyText(0).filter((t) => /^(Resolution|Safer path)/.test(t)), ['Resolution: RES-A', 'Safer path: SAFE-B']);
+  assert.deepEqual(bodyText(1).filter((t) => /^(Resolution|Safer path)/.test(t)), ['Resolution: RES-ONLY']);
+  close();
+
+  const reviews = JSON.parse(JSON.stringify(sample('reviews')));
+  reviews[0].reflection = { status: 'ok', text: '**Alternative:** use `HttpOnly` cookies.', basedOn: [], at: '2026-01-01T00:00:00Z' };
+  const r2 = await open({ search: '?preview=1', routes: { ...previewRoutes(), 'sample/reviews.json': { body: reviews } } });
+  assert.equal(r2.d.querySelector('.r-text').textContent, 'Alternative: use HttpOnly cookies.');
+  r2.close();
 });

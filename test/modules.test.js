@@ -43,7 +43,7 @@ test('files without a text diff are mentioned in a no-match comment', async () =
 
 const MATCHED = {
   severity: 'critical',
-  matches: [{ memory: { id: 'm1', title: 'Payment retry cap', type: 'hotfix', date: '2023-11-10', resolution: 'Keep MAX_RETRIES at 3', sample: true }, effectiveSeverity: 'warning', confidence: 'high' }],
+  matches: [{ memory: { id: 'm1', title: 'Payment retry cap', type: 'hotfix', date: '2023-11-10', resolution: 'Keep MAX_RETRIES at 3', saferPath: 'Queue retries instead of looping', sample: true }, effectiveSeverity: 'warning', confidence: 'high' }],
   directives: [{ id: 'rate-limit', text: 'Rate limiting must never be removed', severity: 'critical', hits: [{ file: 'src/api/routes.js', line: 12, side: 'old', reason: 'A line that applies rate limiting was removed.' }] }],
   annotations: [{ kind: 'memory', refId: 'm1', file: 'src/payments/retry.js', line: 8, side: 'new' }],
   stats: { filesWithoutPatch: 0 },
@@ -56,7 +56,9 @@ test('without GROQ_API_KEY a match produces a deterministic comment with file an
   assert.match(r.json.t, /src\/payments\/retry\.js line 8/);
   assert.match(r.json.t, /Rate limiting must never be removed/);
   assert.match(r.json.t, /src\/api\/routes\.js line 12 \(removed\)/);
-  assert.match(r.json.t, /Safer path: Keep MAX_RETRIES at 3/);
+  assert.match(r.json.t, /Resolution: Keep MAX_RETRIES at 3/);
+  assert.match(r.json.t, /Safer path: Queue retries instead of looping/);
+  assert.doesNotMatch(r.json.t, /Safer path: Keep MAX_RETRIES/);
   assert.match(r.json.t, /Critical\./);
 });
 

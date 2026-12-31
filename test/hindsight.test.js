@@ -70,7 +70,7 @@ test('the old bug is gone: a 401 is reported as an error, never as success, and 
   }
 });
 
-test('a working Hindsight is listed as the memory source and marked connected', async () => {
+test('a working Hindsight is marked connected, but memories are not loaded from it', async () => {
   const fake = await fakeServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.method === 'GET') {
@@ -84,8 +84,8 @@ test('a working Hindsight is listed as the memory source and marked connected', 
     const r = await runNode(SCRIPT, {
       DATA_DIR: dir, HINDSIGHT_API_KEY: 'k', HINDSIGHT_BANK_ID: 'b', HINDSIGHT_BASE_URL: fake.url,
     });
-    assert.equal(r.json.count >= 1, true);
-    assert.equal(r.json.status.memories.source, 'hindsight');
+    assert.equal(r.json.count, 0, 'its items are extracted facts, not our memories');
+    assert.equal(r.json.status.memories.source, 'none');
     assert.equal(r.json.status.hindsight.state, 'connected');
     assert.equal(r.json.stored, 'hindsight');
   } finally {
